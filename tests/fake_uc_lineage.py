@@ -10,6 +10,7 @@ EDGES = [  # source, target, events
     ("fin.silver.ap_invoices", "fin.semantic.ap_invoices_metrics", 12),
     ("fin.semantic.ap_invoices_metrics", "fin.semantic.v_r06_b1", 5),
     ("fin.silver.ap_invoices", "fin.gold.ap_aging", 30),
+    ("fin.gold.ap_aging", "fin.gold.ap_aging_summary", 2),
 ]
 COLS = [  # source, column, target, column
     ("fin.silver.ap_invoices", "vendor_name", "fin.semantic.ap_invoices_metrics", "vendor_name"),
@@ -30,15 +31,27 @@ TABLES = {
                                            ("vendor_category", "string"), ("invoice_date", "date"),
                                            ("due_date", "date"), ("account_number", "int"),
                                            ("cost_center_id", "string"), ("invoice_amount", "decimal(18,2)"),
-                                           ("open_amount", "decimal(18,2)"), ("status", "string"),
+                                           ("open_amount", "decimal(18,2)"), ("status", "string"), ("days_past_due", "int"),
                                            ("paid_flag", "boolean")]),
     "fin.semantic.ap_invoices_metrics": ("METRIC_VIEW", [("vendor_name", "string"), ("vendor_category", "string"),
                                                          ("cost_center_region", "string"),
                                                          ("account_name", "string"),
                                                          ("ap_invoiced_amount", "decimal(38,2)")]),
     "fin.semantic.v_r06_b1": ("VIEW", [("Vendor Name", "string"), ("AP Invoiced Amount", "decimal(38,2)")]),
+    "fin.gold.ap_aging_summary": ("MANAGED", [("vendor_count", "bigint")]),
     "fin.gold.ap_aging": ("MANAGED", [("vendor_name", "string"), ("bucket", "string"), ("amount", "double")]),
 }
+DEFINITIONS = {  # the statement that last wrote each table (system.query.history)
+    "fin.gold.ap_aging": """CREATE OR REPLACE TABLE fin.gold.ap_aging AS
+SELECT i.vendor_name,
+       CASE WHEN i.days_past_due <= 0 THEN 'Current' ELSE 'Overdue' END AS bucket,
+       COALESCE(SUM(i.open_amount) FILTER (WHERE i.status = 'OPEN'), 0) AS amount
+FROM fin.silver.ap_invoices i
+WHERE i.open_amount > 0
+GROUP BY i.vendor_name, CASE WHEN i.days_past_due <= 0 THEN 'Current' ELSE 'Overdue' END""",
+}
+VIEWS = {"fin.semantic.v_r06_b1": "SELECT vendor_name AS `Vendor Name`, ap_invoiced_amount AS `AP Invoiced Amount` "
+                                  "FROM fin.semantic.ap_invoices_metrics"}
 TAGS = {"fin.silver.ap_invoices": [("ontology_certification", "draft"), ("domain", "finance")],
         "fin.semantic.ap_invoices_metrics": [("Finance", "")]}
 
@@ -47,6 +60,9 @@ def run(query: str, params=None) -> pd.DataFrame:
     params = params or {}
     vals = [v.lower() for k, v in params.items() if re.fullmatch(r"p\d+", k)]
     q = " ".join(query.split())
+    if "max_by(statement_id" in q:
+        return pd.DataFrame([{"t": t, "statement_text": DEFINITIONS[t]} for t in vals if t in DEFINITIONS],
+                            columns=["t", "statement_text"])
     if "system.access.table_lineage" in q:
         up = "lower(target_table_full_name) IN" in q
         down = "lower(source_table_full_name) IN" in q
@@ -61,12 +77,16 @@ def run(query: str, params=None) -> pd.DataFrame:
     cat = re.search(r"FROM `([^`]+)`\.information_schema\.(\w+)", q)
     pairs = {(params[k], params["n" + k[1:]]) for k in params if re.fullmatch(r"s\d+", k)}
     wanted = {f"{cat.group(1)}.{s}.{n}" for s, n in pairs}
+    if cat.group(2) == "views":
+        return pd.DataFrame([{"s": t.split(".")[1], "n": t.split(".")[2], "view_definition": VIEWS[t]}
+                             for t in wanted if t in VIEWS], columns=["s", "n", "view_definition"])
     if cat.group(2) == "tables":
         return pd.DataFrame([{"s": t.split(".")[1], "n": t.split(".")[2], "table_type": TABLES[t][0],
                               "table_owner": "Finance Data Team", "comment": f"Demo {t}"}
                              for t in wanted if t in TABLES])
     if cat.group(2) == "columns":
-        return pd.DataFrame([{"s": t.split(".")[1], "n": t.split(".")[2], "column_name": c, "data_type": ty}
+        return pd.DataFrame([{"s": t.split(".")[1], "n": t.split(".")[2], "column_name": c, "data_type": ty,
+                              "comment": "Amount still owed to the vendor" if c == "open_amount" else ""}
                              for t in sorted(wanted) if t in TABLES for c, ty in TABLES[t][1]])
     if cat.group(2) == "table_tags":
         return pd.DataFrame([{"s": t.split(".")[1], "n": t.split(".")[2], "tag_name": k, "tag_value": v}

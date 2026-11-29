@@ -14,11 +14,14 @@ npm run build   # writes ../../components/lineage_graph
 
 | File | What it does |
 |---|---|
-| `src/App.jsx` | Canvas, toolbar, column tracing, details panel, events back to Python |
-| `src/LineageNode.jsx` | A table / view card: kind, owner, tags, column search, paged columns with per-column handles, ⊕ expand buttons |
+| `src/App.jsx` | Canvas, toolbar, column tracing, details panel, the ⓘ field-logic popover (`Explain`), events back to Python |
+| `src/LineageNode.jsx` | A table / view card: kind, owner, tags, column search, paged columns with per-column handles, ⓘ buttons on columns that carry `logic`, ⊕ expand buttons |
 | `src/layout.js` | dagre layout, card heights, column paging, column-lineage closure |
 | `src/theme.js`, `src/streamlit.js` | Brand palette with the Streamlit light/dark theme; the component protocol |
 
 Python side: `modules/lineage.py` (reads Unity Catalog lineage or the model's saved lineage) and
 `modules/lineage_ui.py` (the tab). Events: `expand {table, dir}` loads one more hop from a card,
 `root {table}` starts the lineage at another table.
+
+Field explanations (`column.logic`: summary, steps, sources, formula, comment, origin) are built in Python by
+`modules/field_logic.py`, which parses the defining SQL with sqlglot and turns it into plain English.

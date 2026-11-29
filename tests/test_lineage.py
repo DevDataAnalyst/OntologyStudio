@@ -72,7 +72,61 @@ def test_saved_model_lineage():
     res = lin.from_model(onto, "fin.silver.ap_invoices", "Both", 1)
     assert ids(res) == ["fin.bronze.ap_invoices_raw", "fin.gold.ap_aging", "fin.silver.ap_invoices"]
     root = next(n for n in res["graph"]["nodes"] if n["root"])
-    assert root["cls"] == "Invoice" and root["columns"] == [{"name": "vendor_name", "type": "STRING"}]
+    assert root["cls"] == "Invoice"
+    assert [(c["name"], c["type"]) for c in root["columns"]] == [("vendor_name", "STRING")]
+    # built from another table, so its field is explained from the column lineage
+    assert root["columns"][0]["logic"]["summary"] == "Built from vendor (ap_invoices_raw)."
     assert res["graph"]["col_edges"][0]["target"] == "fin.silver.ap_invoices"
     up = lin.from_model(onto, "fin.silver.ap_invoices", "Upstream", 1)
     assert "fin.gold.ap_aging" not in ids(up)
+
+
+def test_gold_fields_explained_from_the_sql_that_built_them():
+    state = {"expanded": {"fin.silver.ap_invoices": ["down"]}}
+    res = lin.explore_uc(run, "fin.silver.ap_invoices", "Downstream", 1, 365, state["expanded"])
+    gold = next(n for n in res["graph"]["nodes"] if n["id"] == "fin.gold.ap_aging")
+    logic = {c["name"]: c["logic"] for c in gold["columns"]}
+    assert logic["amount"]["summary"] == ("Total open amount where status is 'OPEN', or 0 when there is none, "
+                                          "from ap_invoices.")
+    assert "Only rows where open amount is more than 0." in logic["amount"]["steps"]
+    assert logic["amount"]["sources"] == ["fin.silver.ap_invoices.open_amount", "fin.silver.ap_invoices.status"]
+    assert logic["bucket"]["summary"].startswith("If days past due is at most 0 then 'Current'")
+    assert logic["vendor_name"]["summary"] == "Taken as is from vendor name in ap_invoices."
+    assert logic["amount"]["origin"] == "The statement that last wrote this table"
+    # silver is not explained unless it is built from another table in view
+    silver = next(n for n in res["graph"]["nodes"] if n["id"] == "fin.silver.ap_invoices")
+    assert all("logic" not in c for c in silver["columns"])
+
+
+def test_view_fields_and_fallbacks():
+    res = lin.explore_uc(run, ROOT, "Both", 1, 365)
+    view = next(n for n in res["graph"]["nodes"] if n["id"] == "fin.semantic.v_r06_b1")
+    vn = next(c for c in view["columns"] if c["name"] == "Vendor Name")["logic"]
+    assert vn["summary"] == "Taken as is from vendor name in ap_invoices_metrics."
+    assert vn["origin"] == "View definition"
+    metric = next(n for n in res["graph"]["nodes"] if n["id"] == ROOT)
+    cc = next(c for c in metric["columns"] if c["name"] == "cost_center_region")["logic"]
+    assert cc["summary"] == "Built from region (cost_centers)." and cc["origin"] == "Column lineage"
+    # outside gold, a field with nothing known gets no ⓘ at all
+    vc = next(c for c in metric["columns"] if c["name"] == "vendor_category")
+    assert "logic" not in vc
+
+
+def test_gold_table_without_upstream_still_gets_buttons():
+    res = lin.explore_uc(run, "fin.gold.ap_aging_summary", "Downstream", 1, 365)
+    node = res["graph"]["nodes"][0]
+    assert node["columns"][0]["logic"]["note"]
+
+
+def test_real_cnfinance_gold_sql_reads_as_plain_english():
+    import pathlib
+    from modules import field_logic
+    sql = (pathlib.Path(__file__).parent / "data" / "gold_ar_aging.sql").read_text()
+    out = field_logic.explain_sql(sql)
+    assert out["ar_current_balance"]["summary"] == (
+        "Total open amount where aging bucket is 'Current', or 0 when there is none, from ar_invoices.")
+    assert out["customer_name"]["summary"] == "Taken as is from customer name in customers."
+    assert out["max_days_past_due"]["summary"] == "Largest days past due, from ar_invoices."
+    for name in ("gold_revenue_by_region", "gold_kpi_summary"):
+        sql = (pathlib.Path(__file__).parent / "data" / f"{name}.sql").read_text()
+        assert all(v["summary"] for v in field_logic.explain_sql(sql).values())

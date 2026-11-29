@@ -81,3 +81,26 @@ button.primary { background:var(--accent); color:var(--on-accent); border-color:
 #panel .lk { padding:4px 0; cursor:pointer; word-break:break-all; border-bottom:1px solid var(--line); }
 #panel .lk small { display:block; color:var(--muted); font-size:11px; }
 #panel .lk:hover { color:var(--accent); }
+
+/* ⓘ buttons and the explanation */
+.ln .col .info { flex:none; width:16px; height:16px; padding:0; border-radius:50%; font:italic 700 10.5px Georgia, serif;
+                 line-height:14px; text-align:center; color:var(--muted); background:transparent; border:1px solid var(--muted); }
+.ln .col .info:hover, .ln .col .info.open { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+.ln .col.sel .info { color:var(--on-accent); border-color:var(--on-accent); }
+#explain { position:fixed; z-index:50; box-sizing:border-box; background:var(--panel); color:var(--fg);
+           border:1px solid var(--line); border-radius:10px; padding:12px 14px 10px; font-size:12.5px; line-height:1.5;
+           box-shadow:0 8px 28px rgba(0,0,0,.28); max-height:80vh; overflow:auto; }
+#explain .x { position:absolute; right:6px; top:4px; border:none; background:none; font-size:17px; padding:2px 6px; }
+#explain .et { font-weight:700; font-size:14px; padding-right:20px; word-break:break-all; }
+#explain .es { font-size:11.5px; margin-bottom:6px; }
+#explain .sum { margin:6px 0; font-size:13px; }
+#explain .cmt { margin:6px 0; }
+#explain .eh { margin-top:8px; font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+#explain ul { margin:4px 0 0; padding-left:18px; }
+#explain ul.src { list-style:none; padding-left:0; }
+#explain ul.src li { padding:1px 0; }
+#explain .sql { margin-top:8px; }
+#explain .link { border:none; background:none; color:var(--accent); padding:0; font-size:12px; }
+#explain pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--line);
+               border-radius:6px; padding:6px 8px; margin:6px 0 0; font:11.5px "Roboto Mono", ui-monospace, monospace; }
+#explain .orig { margin-top:8px; font-size:11px; }

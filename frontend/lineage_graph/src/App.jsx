@@ -35,6 +35,7 @@ function Flow() {
   const [find, setFind] = useState("");
   const [allCols, setAllCols] = useState(false);
   const [busy, setBusy] = useState("");
+  const [info, setInfo] = useState(null);       // {table, col, rect}: the open ⓘ explanation
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const rf = useReactFlow();
   const lastSig = useRef("");
@@ -89,6 +90,9 @@ function Flow() {
 
   const ui = {
     selTable, selCol, hlCols, linkedCols, hits, colKey,
+    infoKey: info ? colKey(info.table, info.col.name) : null,
+    explain: (table, col, rect) => setInfo((o) => (o && o.table === table && o.col.name === col.name ? null
+      : { table, col, rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } })),
     dimTable: (id) => (closure ? !hlTables.has(id) : false),
     page: (id) => pages[id] || 0,
     setPage: (id, p) => setPages((o) => ({ ...o, [id]: p })),
@@ -118,7 +122,14 @@ function Flow() {
     } else {
       setNodes((old) => old.map((o) => ({ ...o, data: { node: byId.get(o.id) || o.data.node, ui } })));
     }
-  }, [sig, selTable, selCol, pages, queries, find, closure]); // eslint-disable-line
+  }, [sig, selTable, selCol, pages, queries, find, closure, info]); // eslint-disable-line
+
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") setInfo(null); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  useEffect(() => { setInfo(null); }, [sig]);
 
   // edges: table lineage always; column lineage for the traced column (or all, when asked)
   const edges = useMemo(() => {
@@ -175,7 +186,8 @@ function Flow() {
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
                      colorMode={dark ? "dark" : "light"} minZoom={0.1} maxZoom={2} fitView
                      nodesConnectable={false} edgesFocusable={false} proOptions={{ hideAttribution: true }}
-                     onPaneClick={() => { setSelTable(null); setSelCol(null); }}>
+                     onMoveStart={() => setInfo(null)}
+                     onPaneClick={() => { setSelTable(null); setSelCol(null); setInfo(null); }}>
             <Background variant="dots" gap={18} size={1.2} color={pal.grid} />
             <Controls showInteractive={false} position="bottom-left" />
             <MiniMap pannable zoomable position="bottom-right" nodeColor={(n) => (n.data.node.root ? pal.accent : pal.cardLine)}
@@ -183,6 +195,7 @@ function Flow() {
           </ReactFlow>
         ) : <div className="empty">No lineage to show yet.</div>}
         {message ? <div id="status">{message}</div> : null}
+        {info ? <Explain info={info} onClose={() => setInfo(null)} /> : null}
         {sel ? (
           <div id="panel">
             <button className="x" onClick={() => setSelTable(null)} title="Close">×</button>
@@ -201,6 +214,54 @@ function Flow() {
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+// The ⓘ explanation: how a derived field is calculated, in plain words, next to the button
+function Explain({ info, onClose }) {
+  const { col, table, rect } = info;
+  const x = col.logic || {};
+  const W = 340;
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: rect.right + 8, top: rect.top - 8 });
+  useEffect(() => {
+    const h = ref.current ? ref.current.offsetHeight : 200;
+    let left = rect.right + 8;
+    if (left + W > window.innerWidth - 8) left = Math.max(8, rect.left - W - 8);
+    const top = Math.max(8, Math.min(rect.top - 8, window.innerHeight - h - 8));
+    setPos({ left, top });
+  }, [rect.left, rect.top]); // eslint-disable-line
+  const [showSql, setShowSql] = useState(false);
+  const short = (s) => { const p = s.split("."); return { col: p[p.length - 1], tbl: p.slice(0, -1).join(".") }; };
+  return (
+    <div id="explain" ref={ref} style={{ left: pos.left, top: pos.top, width: W }} role="dialog"
+         onMouseDown={(e) => e.stopPropagation()}>
+      <button className="x" onClick={onClose} title="Close (Esc)">×</button>
+      <div className="et">{col.name}</div>
+      <div className="muted es">{table.split(".").slice(-1)[0]} · {col.type || "?"}</div>
+      {x.summary ? <p className="sum">{x.summary}</p> : null}
+      {x.comment ? <p className="cmt"><span className="muted">Description: </span>{x.comment}</p> : null}
+      {x.steps && x.steps.length ? (
+        <>
+          <div className="eh">How the rows are formed</div>
+          <ul>{x.steps.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        </>
+      ) : null}
+      {x.sources && x.sources.length ? (
+        <>
+          <div className="eh">Built from</div>
+          <ul className="src">{x.sources.map((s) => { const p = short(s); return <li key={s}><b>{p.col}</b> <span className="muted">{p.tbl}</span></li>; })}</ul>
+        </>
+      ) : null}
+      {x.note ? <p className="muted">{x.note}</p> : null}
+      {x.formula ? (
+        <div className="sql">
+          <button className="link" onClick={() => setShowSql(!showSql)}>{showSql ? "Hide SQL" : "Show SQL"}</button>
+          {showSql ? <pre>{x.formula}</pre> : null}
+        </div>
+      ) : null}
+      {x.origin ? <div className="muted orig">Source: {x.origin}</div> : null}
     </div>
   );
 }

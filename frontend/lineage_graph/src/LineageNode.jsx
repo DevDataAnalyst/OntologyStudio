@@ -81,6 +81,12 @@ function LineageNode({ id, data }) {
                 <Handle type="target" position={Position.Left} id={"in:" + c.name.toLowerCase()} className="h" />
                 <span className={"tg " + tg.c}>{tg.c === "date" ? <Calendar /> : tg.g}</span>
                 <span className="cn">{c.name}</span>
+                {c.logic ? (
+                  <button className={"info nodrag" + (ui.infoKey === k ? " open" : "")} aria-label={`How ${c.name} is calculated`}
+                          title="How is this field calculated?"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => { e.stopPropagation(); ui.explain(id, c, e.currentTarget.getBoundingClientRect()); }}>i</button>
+                ) : null}
                 {linked ? <span className="dot" /> : null}
                 <Handle type="source" position={Position.Right} id={"out:" + c.name.toLowerCase()} className="h" />
               </div>

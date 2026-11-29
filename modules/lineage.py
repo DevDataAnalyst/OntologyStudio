@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from . import field_logic as fl
+
 TIME_RANGES = {"Last 30 days": 30, "Last 90 days": 90, "Last 6 months": 180, "Last year": 365}
 DIRECTIONS = ("Both", "Upstream", "Downstream")
 MAX_NODES = 60
@@ -125,12 +127,13 @@ def _metadata(run, tables: list[str]) -> tuple[dict, list[str]]:
         except Exception as e:  # noqa: BLE001
             warnings.append(f"Table details unavailable for catalog {cat} ({str(e)[:120]}).")
         try:
-            df = run(f"SELECT lower(table_schema) AS s, lower(table_name) AS n, column_name, data_type "
+            df = run(f"SELECT lower(table_schema) AS s, lower(table_name) AS n, column_name, data_type, comment "
                      f"FROM {isc}.columns WHERE {conds} ORDER BY s, n, ordinal_position", params)
             for r in df.to_dict("records"):
                 m = meta.get(key(r["s"], r["n"]))
                 if m is not None:
-                    m["columns"].append({"name": r["column_name"], "type": str(r.get("data_type") or "")})
+                    m["columns"].append({"name": r["column_name"], "type": str(r.get("data_type") or ""),
+                                         "comment": str(r.get("comment") or "")})
         except Exception as e:  # noqa: BLE001
             warnings.append(f"Columns unavailable for catalog {cat} ({str(e)[:120]}).")
         try:
@@ -144,6 +147,94 @@ def _metadata(run, tables: list[str]) -> tuple[dict, list[str]]:
         except Exception:  # noqa: BLE001  (tags are optional)
             pass
     return meta, warnings
+
+
+def is_gold(table: str) -> bool:
+    parts = table.split(".")
+    return len(parts) == 3 and "gold" in parts[1]
+
+
+def is_derived(table: str, edges) -> bool:
+    """Tables whose fields get an ⓘ explanation: gold-layer tables (always) and anything built from other
+    tables (when the app finds how)."""
+    return is_gold(table) or any(e["tgt"] == table for e in edges)
+
+
+def _definitions(run, tables: list[str], days: int) -> tuple[dict, list[str]]:
+    """{table: (SQL that builds it, where it came from)}: view definitions from information_schema.views,
+    else the last statement that wrote the table (table_lineage.statement_id -> system.query.history)."""
+    out, warnings = {}, []
+    by_cat = defaultdict(list)
+    for t in tables:
+        if len(t.split(".")) == 3:
+            by_cat[t.split(".")[0]].append(t.split("."))
+    for cat, items in by_cat.items():
+        conds = " OR ".join(f"(lower(table_schema) = :s{i} AND lower(table_name) = :n{i})" for i in range(len(items)))
+        params = {}
+        for i, (_, sch, n) in enumerate(items):
+            params[f"s{i}"], params[f"n{i}"] = sch, n
+        try:
+            df = run(f"SELECT lower(table_schema) AS s, lower(table_name) AS n, view_definition "
+                     f"FROM {_bq(cat)}.information_schema.views WHERE {conds}", params)
+            for r in df.to_dict("records"):
+                if r.get("view_definition"):
+                    out[f"{cat}.{r['s']}.{r['n']}".lower()] = (str(r["view_definition"]), "View definition")
+        except Exception:  # noqa: BLE001  (no views in this catalog, or no access)
+            pass
+    rest = [t for t in tables if t not in out]
+    if not rest:
+        return out, warnings
+    marks, params = _in(rest)
+    params["d"] = int(days)
+    try:
+        df = run(
+            "WITH w AS (SELECT lower(target_table_full_name) AS t, max_by(statement_id, event_time) AS sid "
+            "FROM system.access.table_lineage WHERE event_date >= date_sub(current_date(), :d) "
+            f"AND statement_id IS NOT NULL AND lower(target_table_full_name) IN ({marks}) GROUP BY 1) "
+            "SELECT w.t, h.statement_text FROM w JOIN system.query.history h ON h.statement_id = w.sid", params)
+        redacted = False
+        for r in df.to_dict("records"):
+            txt = str(r.get("statement_text") or "")
+            if txt.strip().lower() == "<redacted>":
+                redacted = True
+            elif txt:
+                out[r["t"]] = (txt, "The statement that last wrote this table")
+        if redacted:
+            warnings.append("Some table definitions are redacted in query history (only account admins and "
+                            "members of databricks_pii_access can read query text), so their fields are explained "
+                            "from column lineage only.")
+    except Exception as e:  # noqa: BLE001
+        warnings.append(f"Field explanations use column lineage only: the SQL that builds the tables could not be "
+                        f"read ({str(e)[:120]}). Needs SELECT on system.query.history.")
+    return out, warnings
+
+
+def attach_logic(graph: dict, definitions: dict, derived: set, model_logic: dict | None = None) -> None:
+    """Give every column of a derived table a `logic` explanation for the ⓘ button."""
+    model_logic = model_logic or {}
+    ups = defaultdict(list)
+    for c in graph["col_edges"]:
+        ups[(c["target"], c["tcol"].lower())].append(f"{c['source']}.{c['scol']}")
+    for n in graph["nodes"]:
+        if n["id"] not in derived:
+            continue
+        sql, origin = definitions.get(n["id"], (None, None))
+        parsed = fl.explain_sql(sql) if sql else {}
+        for col in n["columns"]:
+            name = col["name"].lower()
+            x = parsed.get(name) or model_logic.get((n["id"], name))
+            if x:
+                x = dict(x, origin=x.get("origin") or origin or "")
+            else:
+                x = fl.from_lineage(ups.get((n["id"], name), []))
+                x["origin"] = "Column lineage" if x["sources"] else ""
+            x["comment"] = col.get("comment") or x.get("comment") or ""
+            if not x["summary"] and not x["comment"]:
+                if not is_gold(n["id"]):
+                    continue                      # outside gold, only fields with something to say get an ⓘ
+                x["note"] = ("No calculation logic was found for this field: the table was not built by SQL that "
+                             "the app can read, and Unity Catalog records no column lineage for it.")
+            col["logic"] = x
 
 
 def _column_edges(run, tables: list[str], days: int) -> list[dict]:
@@ -183,6 +274,12 @@ def explore_uc(run, root: str, direction: str = "Both", depth: int = 1, days: in
         except Exception as e:  # noqa: BLE001
             out["warnings"].append(f"Column lineage unavailable ({str(e)[:120]}).")
     out["graph"] = build_graph(root, tables, meta, list(edges.values()), col_edges, expanded, model_tables or {})
+    derived = {t for t in tables if is_derived(t, edges.values())}
+    definitions = {}
+    if derived:
+        definitions, warn = _definitions(run, sorted(derived)[:30], days)
+        out["warnings"] += warn
+    attach_logic(out["graph"], definitions, derived)
     return out
 
 
@@ -251,7 +348,30 @@ def from_model(onto: dict, root: str, direction: str = "Both", depth: int = 1,
         if src in tables and tgt in tables:
             col_edges.append({"src": src, "scol": scol, "tgt": tgt, "tcol": tcol, "events": e.get("events", 0)})
     graph = build_graph(root, tables, meta, list(picked.values()), col_edges, expanded, model_tables(onto))
+    derived = {t for t in tables if is_derived(t, picked.values())}
+    attach_logic(graph, {}, derived, model_logic(onto, to_fq))
     return {"root": root, "warnings": [], "graph": graph}
+
+
+def model_logic(onto: dict, to_fq: dict) -> dict:
+    """{(table, column): explanation} from the model: field descriptions and Ossie field expressions."""
+    out = {}
+    for cid, c in (onto.get("classes") or {}).items():
+        fq = to_fq.get(cid)
+        for pid, p in (c.get("data_properties") or {}).items():
+            col = str(p.get("source_column") or pid)
+            sql = (((p.get("ossie") or {}).get("expression") or {}).get("sql") or "").strip()
+            x = None
+            if sql and sql.lower() != col.lower():
+                x = fl.explain_sql(f"SELECT {sql} AS `{col}` FROM {fq}").get(col.lower())
+                if x:
+                    x["origin"] = "Field expression in the semantic model"
+            desc = p.get("description") or ""
+            if x or desc:
+                x = x or {"summary": "", "steps": [], "sources": [], "formula": "", "origin": "Semantic model"}
+                x["comment"] = desc
+                out[(fq, col.lower())] = x
+    return out
 
 
 # --------------------------------------------------------------------------- #

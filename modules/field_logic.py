@@ -242,7 +242,9 @@ def say(e, tables: bool = True) -> str:  # noqa: C901  (one branch per SQL const
             txt += f", running by {', '.join(ords)}"
         return txt
     if isinstance(e, exp.Case):
-        parts = [f"if {say(i.this, tables)} then {say(i.args.get('true'), tables)}" for i in e.args.get("ifs") or []]
+        subject = f"{say(e.this, tables)} is " if e.this is not None else ""  # simple CASE x WHEN v ...
+        parts = [f"if {subject}{say(i.this, tables)} then {say(i.args.get('true'), tables)}"
+                 for i in e.args.get("ifs") or []]
         if e.args.get("default") is not None:
             parts.append(f"otherwise {say(e.args['default'], tables)}")
         return "; ".join(parts)
@@ -361,6 +363,29 @@ def _rows(scope: Scope) -> list[str]:
     return steps
 
 
+def _inner_joins(scope: Scope) -> list[str]:
+    """Parts of a SELECT that drop rows by inner-joining (names as written in the query)."""
+    out = []
+    for j in _arg(scope.select, "joins") or []:
+        side, kind = (j.args.get("side") or "").upper(), (j.args.get("kind") or "").upper()
+        if side or kind in ("CROSS", "ANTI"):
+            continue
+        out.append(_label(scope, j.this.alias_or_name.lower()))
+    return list(dict.fromkeys(x for x in out if x))
+
+
+def _label(scope, alias: str, depth: int = 0) -> str:
+    """A readable name for a FROM/JOIN part: its table, or the tables a CTE or subquery reads."""
+    kind, target = scope.aliases.get(alias, (None, None))
+    if kind == "table":
+        return target.split(".")[-1]
+    if target is None or depth > MAX_DEPTH:
+        return alias
+    parts = target.parts if isinstance(target, UnionScope) else [target]
+    names = [_label(p, a, depth + 1) for p in parts for a in p.order]
+    return " + ".join(dict.fromkeys(names)) or alias
+
+
 def _origin_scope(expr: exp.Expression, scope: Scope) -> Scope:
     """The scope whose aggregation actually builds this column (follows plain pass-through columns)."""
     for _ in range(MAX_DEPTH):
@@ -397,6 +422,11 @@ def _explain_in(scope: Scope, col: str) -> dict | None:
     # the SELECTs that aggregate this column describe its rows best; else the ones that read the tables
     picked = [sc for sc, agg, _ in seen if agg] or [sc for sc, _, reads in seen if reads] or [scope]
     steps = list(dict.fromkeys(st for sc in dict.fromkeys(picked) for st in _rows(sc)))
+    if scope not in picked:  # the final SELECT can still drop rows by joining the parts together
+        joined = _inner_joins(scope)
+        if joined:
+            steps.append(f"Kept only where {', '.join(joined)} also {'has' if len(joined) == 1 else 'have'} "
+                         "a matching row.")
     return {"summary": summary, "steps": steps, "sources": srcs,
             "formula": proj.sql(dialect="databricks", pretty=False)}
 

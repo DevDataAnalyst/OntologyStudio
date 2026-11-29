@@ -130,3 +130,14 @@ def test_real_cnfinance_gold_sql_reads_as_plain_english():
     for name in ("gold_revenue_by_region", "gold_kpi_summary"):
         sql = (pathlib.Path(__file__).parent / "data" / f"{name}.sql").read_text()
         assert all(v["summary"] for v in field_logic.explain_sql(sql).values())
+
+
+def test_simple_case_and_outer_joins_are_explained():
+    import pathlib
+    from modules import field_logic
+    out = field_logic.explain_sql(
+        "CREATE TABLE g.t AS SELECT id, CASE status WHEN 'OPEN' THEN 1 ELSE 0 END AS is_open FROM s.x")
+    assert out["is_open"]["summary"] == "If status is 'OPEN' then 1; otherwise 0, from x."
+    sql = (pathlib.Path(__file__).parent / "data" / "gold_kpi_summary.sql").read_text()
+    steps = field_logic.explain_sql(sql)["operating_income"]["steps"]
+    assert any(st.startswith("Kept only where") and "ap_invoices" in st for st in steps)

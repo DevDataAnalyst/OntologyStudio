@@ -1,0 +1,20 @@
+{
+  "name": "ontology-graph-svelvet",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Svelvet network diagram for Ontology Studio, built to components/ontology_graph_svelvet",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.4",
+    "svelvet": "10.0.2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^3.1.2",
+    "svelte": "^4.2.19",
+    "vite": "^5.4.11"
+  }
+}

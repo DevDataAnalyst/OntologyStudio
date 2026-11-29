@@ -45,7 +45,7 @@ from modules import mv_builder_ui as mvb
 from modules import workbench_ui as wb
 from modules import modeling as md, modeling_ui as mu
 from modules.extractors import from_sql_script, from_sqlite_file, is_sqlite_bytes
-from modules.graph_component import handle_event, network
+from modules.graph_component import diagram_engine, handle_event, network
 from modules.ontology_builder import (BuildOptions, attach_lineage, attach_suggestions,
                                       build_ontology, refresh_index, to_yaml, validate)
 
@@ -633,11 +633,17 @@ with tab_net:
     left, right = st.columns([2.6, 1.2], gap="medium")
     with left:
         evt = network(onto, height=660, dark=theme.is_dark(), message=ss.graph_msg, selected=ss.selection,
-                      key=f"graph_{ss.graph_key}")
-        st.caption("Drag to arrange · scroll to zoom · double-click a class to focus · **＋ Connect**: drag from "
-                   "the class holding the key to the class it points to · select a relationship to **Repoint** "
-                   "or **Delete** · crow's feet mark the many side · dashed orange = suggestion (Accept/Reject) "
-                   "· dotted green = lineage · hover for details.")
+                      key=f"graph_{ss.graph_key}", engine=st.query_params.get("diagram"))
+        if diagram_engine(st.query_params.get("diagram")) == "svelvet":
+            st.caption("Drag to arrange · scroll to zoom · **＋ Connect**: click the class holding the key, then "
+                       "the class it points to · select a relationship to **Repoint** or **Delete** · crow's feet "
+                       "mark the many side · dashed orange = suggestion (Accept/Reject) · dotted green = lineage · "
+                       "hover for details · **Re-layout** runs the automatic layout again.")
+        else:
+            st.caption("Drag to arrange · scroll to zoom · double-click a class to focus · **＋ Connect**: drag from "
+                       "the class holding the key to the class it points to · select a relationship to **Repoint** "
+                       "or **Delete** · crow's feet mark the many side · dashed orange = suggestion (Accept/Reject) "
+                       "· dotted green = lineage · hover for details.")
     if evt and evt.get("nonce") != ss.last_nonce:
         ss.last_nonce = evt["nonce"]
         try:

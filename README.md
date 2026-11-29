@@ -224,7 +224,14 @@ Classes go to the model in batches of 25, with up to 60,000 characters of your d
 
 ### 3. Edit
 
-**The network diagram** (D3.js, bundled with the app, no CDN):
+**The network diagram** comes in two versions that read the same model and make the same edits. Both are bundled with the app (no CDN, no Node at runtime):
+
+- **Svelvet** (default) — [`components/ontology_graph_svelvet`](components/ontology_graph_svelvet), built from [`frontend/svelvet_graph`](frontend/svelvet_graph) with [Svelvet](https://github.com/open-source-labs/Svelvet) and a [dagre](https://github.com/dagrejs/dagre) auto-layout. Cards, crow's-foot edges, suggestions and lineage look as below; the toolbar has **Select**, **＋ Connect** (click the class that holds the key, then the class it points to), **Repoint target / source**, **Delete**, **✓ Accept / ✕ Reject**, **Layered →/↓** with **Re-layout** and **Fit**, **Find class…**, show/hide toggles, plus Svelvet's zoom controls and minimap. `Esc` cancels, `Del` deletes the selected relationship.
+- **D3.js** (the previous diagram, kept as the rollback) — [`components/ontology_graph`](components/ontology_graph), described in detail below. It also has force/radial layouts, full screen and SVG/PNG download.
+
+Switch with `NETWORK_DIAGRAM` in `app.yaml` (`svelvet` or `d3`), or try the other one in a single browser tab by adding `?diagram=d3` (or `?diagram=svelvet`) to the app URL. Both save card positions to the same `layout:` block, so switching keeps your arrangement. If the Svelvet bundle is missing, the app uses D3.
+
+The D3.js diagram:
 
 - **Nodes** are cards with a role badge (**F** fact, **D** dimension, **E** entity, **B** bridge) and their row, column and measure counts. Dashed outlines are external tables that only appear in lineage. Hover a card for its table, description and columns (🔑 keys, 🕒 time, Σ measures).
 - **Edges:** relationships are labelled with name, cardinality and confidence, with crow's-foot ends (many-to-one, one-to-one, many-to-many). Dashed orange lines are suggestions. Animated dotted green lines are lineage. Parallel relationships curve apart and self-references loop.
@@ -780,6 +787,7 @@ A missing grant only switches off that signal or step. The app shows a warning a
 | `ONTOLOGY_STORE` | `/Volumes/main/ontology/store` | Volume path for the versioned model store (sections ① and ②). Empty switches versioning off. Grant the app's service principal `READ VOLUME` / `WRITE VOLUME` on it. Locally, any folder (e.g. `./store`). |
 | `DATABRICKS_CLIENT_ID` | set by the Apps runtime | The app's service principal. Shown on the Deploy page and used by *Let the app write the files* for its grants, and as the last way to read and write volume files. |
 | `STREAMLIT_SERVER_MAX_UPLOAD_SIZE` | `500` | Upload limit in MB. |
+| `NETWORK_DIAGRAM` | `svelvet` | Network diagram: `svelvet` (default) or `d3` (the previous diagram, the rollback). `?diagram=d3` in the URL overrides it for one browser tab. |
 | `TELEMETRY_TABLE` | empty (off) | `catalog.schema.table` to keep Ask traces and feedback in a Delta table. Optional. |
 | `ASK_DAILY_TOKEN_BUDGET` | `0` (no cap) | Default daily token budget per user for Ask; editable in the Monitor tab. Optional. |
 | `FM_PRICE_PER_M_INPUT` / `FM_PRICE_PER_M_OUTPUT` | `0.50` / `1.50` | USD per million tokens used for cost estimates. Optional. |

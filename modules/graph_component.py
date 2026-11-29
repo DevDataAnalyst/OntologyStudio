@@ -1,5 +1,12 @@
 """
-Python side of the editable network diagram (components/ontology_graph, drawn with D3.js).
+Python side of the editable network diagram.
+
+Two interchangeable front ends take the same arguments and send the same edit events:
+  svelvet (default) — components/ontology_graph_svelvet, built from frontend/svelvet_graph (Svelvet + dagre)
+  d3      (fallback) — components/ontology_graph, the hand-written D3.js diagram
+
+Pick one with the NETWORK_DIAGRAM env var (app.yaml) or, per browser tab, with ?diagram=d3 / ?diagram=svelvet
+in the URL. If the Svelvet bundle is missing the D3 diagram is used, so the app never loses its network view.
 
 build_graph() turns the ontology into nodes and links for the diagram:
   nodes : classes (coloured by role, with row/column/measure counts and a column preview
@@ -19,9 +26,29 @@ import streamlit.components.v1 as components
 
 from . import ontology_edit as ed
 
-_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                    "components", "ontology_graph")
+_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "components")
+_DIR = os.path.join(_ROOT, "ontology_graph")
 _component = components.declare_component("ontology_graph", path=_DIR)
+
+_SVELVET_DIR = os.path.join(_ROOT, "ontology_graph_svelvet")
+_SVELVET_OK = os.path.isfile(os.path.join(_SVELVET_DIR, "index.html")) and \
+    os.path.isfile(os.path.join(_SVELVET_DIR, "assets", "graph.js"))
+_svelvet_component = components.declare_component("ontology_graph_svelvet", path=_SVELVET_DIR) \
+    if _SVELVET_OK else None
+
+ENGINES = ("svelvet", "d3")
+DEFAULT_ENGINE = "svelvet"
+
+
+def diagram_engine(override: str | None = None) -> str:
+    """The diagram to draw: override (e.g. the ?diagram= URL parameter), else NETWORK_DIAGRAM, else svelvet.
+    Falls back to d3 when the Svelvet bundle is not there."""
+    choice = (override or os.environ.get("NETWORK_DIAGRAM") or DEFAULT_ENGINE).strip().lower()
+    if choice not in ENGINES:
+        choice = DEFAULT_ENGINE
+    if choice == "svelvet" and _svelvet_component is None:
+        return "d3"
+    return choice
 
 CARD = {"many-to-one": "N:1", "one-to-one": "1:1", "many-to-many": "N:M", "one-to-many": "1:N"}
 CARD_TEXT = {"N:1": "many-to-one", "1:1": "one-to-one", "N:M": "many-to-many"}
@@ -93,10 +120,13 @@ def build_graph(onto: dict) -> dict:
 
 
 def network(onto: dict, height: int = 640, dark: bool = False, message: str | None = None,
-            selected: dict | None = None, key: str = "ontology_graph"):
+            selected: dict | None = None, key: str = "ontology_graph", engine: str | None = None):
     sel = {"kind": (selected or {}).get("kind"), "id": (selected or {}).get("id")}
-    return _component(graph=build_graph(onto), positions=onto.get("layout", {}), height=height, dark=dark,
-                      message=message, selected=sel, key=key, default=None)
+    eng = diagram_engine(engine)
+    comp = _svelvet_component if eng == "svelvet" else _component
+    # the key carries the engine so switching diagrams never hands one component the other's state
+    return comp(graph=build_graph(onto), positions=onto.get("layout", {}), height=height, dark=dark,
+                message=message, selected=sel, key=f"{key}_{eng}", default=None)
 
 
 def handle_event(onto: dict, evt: dict) -> tuple[str | None, dict | None]:

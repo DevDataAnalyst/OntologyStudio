@@ -45,6 +45,7 @@ from modules import mv_builder_ui as mvb
 from modules import workbench_ui as wb
 from modules import modeling as md, modeling_ui as mu
 from modules.extractors import from_sql_script, from_sqlite_file, is_sqlite_bytes
+from modules.lineage_ui import lineage_tab
 from modules.graph_component import diagram_engine, handle_event, network
 from modules.ontology_builder import (BuildOptions, attach_lineage, attach_suggestions,
                                       build_ontology, refresh_index, to_yaml, validate)
@@ -614,9 +615,9 @@ wb.readiness_line(onto, ss.get("runner", {}))
 for w in onto.get("warnings", [])[:8]:
     st.warning(w)
 
-(tab_net, tab_home, tab_dict, tab_form, tab_yaml, tab_ossie, tab_ver, tab_mv, tab_sem, tab_know, tab_review,
+(tab_net, tab_lin, tab_home, tab_dict, tab_form, tab_yaml, tab_ossie, tab_ver, tab_mv, tab_sem, tab_know, tab_review,
  tab_tables, tab_ask, tab_mon) = st.tabs(
-    ["🕸️ Network", "🏠 Domains", "📘 Data dictionary", "✏️ YAML form editor", "🧾 Ontology YAML",
+    ["🕸️ Network", "🧬 Lineage", "🏠 Domains", "📘 Data dictionary", "✏️ YAML form editor", "🧾 Ontology YAML",
      "🧩 Apache Ossie", "🕘 Versions", "📐 Metric views", "🧠 Semantic layer", "📚 Knowledge", "✅ Review queue",
      "🗂️ Tables", "💬 Ask (Text-to-SQL)", "📈 Monitor"])
 
@@ -1106,6 +1107,8 @@ with tab_tables:
 # =========================================================================== #
 # Governed + learned knowledge, Ask, Monitor
 # =========================================================================== #
+with tab_lin:
+    lineage_tab(onto, uc_runner, ON_DATABRICKS)
 with tab_home:
     gui.home_tab(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS)
 with tab_dict:

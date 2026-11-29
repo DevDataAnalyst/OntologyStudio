@@ -1,0 +1,18 @@
+{
+  "name": "ontology-lineage-graph",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Lineage diagram for Ontology Studio (React Flow + dagre), built to components/lineage_graph",
+  "scripts": { "build": "vite build", "dev": "vite" },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.4",
+    "@xyflow/react": "^12.12.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}

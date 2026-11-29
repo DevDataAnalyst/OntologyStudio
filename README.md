@@ -244,6 +244,14 @@ The D3.js diagram:
   - Keyboard: `C` connect, `Del` delete, `Esc` cancel, `F` fit, `L` re-layout, `/` find. Double-click a class to focus on it and its neighbours.
 - **Drag nodes** to arrange them. Positions are saved in the ontology (`layout:`), so the diagram looks the same next time.
 
+**The 🧬 Lineage tab** shows what feeds a table and what it feeds, the way Catalog Explorer does, without leaving the app:
+
+- Pick a start table (any class of the model, or any `catalog.schema.table`), a **direction** (both, upstream, downstream), a **depth** (1–4 hops) and a **time range** (30 days to a year).
+- **Source:** *Unity Catalog (live)* reads `system.access.table_lineage` and `column_lineage` plus each catalog's `information_schema` (type, owner, comment, columns, tags) with your own permissions. *Saved with the model* uses the lineage read at build time and works anywhere, including local runs.
+- Each card shows its kind (table, view, metric view, materialized view …), owner, tags, a column search and paged columns with type icons. **Click a column** to trace its column-level lineage upstream and downstream across every card. **⊕** on a card's left or right loads one more hop from that card. **Click a card** for its details panel (upstream and downstream with event counts and last-seen times), **double-click** to start the lineage there.
+- *Lineage as a table* lists the table and column links, with a CSV download.
+- Drawn with React Flow and dagre, bundled in [`components/lineage_graph`](components/lineage_graph) (source in [`frontend/lineage_graph`](frontend/lineage_graph)).
+
 **The inspector** (right panel) edits whatever you click:
 
 - **Class:** rename it, set its role (fact, dimension, entity or bridge), description, synonyms and a reviewer note; set each column's role, aggregation and description; add, replace or delete metrics. A new metric is run read-only on the data first and is not saved if the database rejects it. Changing the name or description of a certified class puts it back to draft.

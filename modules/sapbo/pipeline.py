@@ -32,6 +32,7 @@ def rebuild(result: dict) -> dict:
     result["provenance"] = gaps.provenance_summary(c)
     doc = to_ossie.build(c)
     result["ossie"] = doc
+    result["ossie_conversion"] = to_ossie.conversion_map(sir, c, doc)
     result["ossie_yaml"] = to_ossie.to_yaml(doc)
     rep = to_ossie.validate(doc)
     result["ossie_validation"] = {"ok": rep.ok, "headline": rep.headline(),

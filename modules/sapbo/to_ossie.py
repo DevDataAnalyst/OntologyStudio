@@ -25,6 +25,7 @@ from . import provenance as pv
 VERSION = "0.3.0.dev0"
 VENDOR = "SAP_BO"
 MV_DIALECT = "DATABRICKS_METRIC_VIEW"
+CONVERSION_STATUSES = ("Canonical", "SAP_BO extension", "Manual review", "Unsupported", "Not converted")
 
 
 def _prov(rec: dict | None) -> dict:
@@ -162,6 +163,150 @@ def build(c: dict, name: str | None = None) -> dict:
         }),
     }
     return doc
+
+
+def conversion_map(sir: dict, concepts: dict, doc: dict) -> dict:
+    """Describe where extracted SAP BO artifacts land in the generated Ossie document."""
+    rows = []
+    datasets = {d["name"]: d for d in doc["datasets"]}
+    metrics = {m["name"]: m for m in doc["metrics"]}
+    relationships = {r["name"]: r for r in doc["relationships"]}
+    extension = doc["nonportable_extensions"][0]["data"]
+    extension_filters = {f["name"]: f for f in extension.get("filters", [])}
+    extension_calcs = {calc["sir"]: calc for calc in extension.get("report_calculations", [])}
+    findings_by_ref: dict[str, list[dict]] = {}
+    for finding in concepts["findings"]:
+        for ref in finding["subject_refs"]:
+            findings_by_ref.setdefault(ref, []).append(finding)
+
+    def add(category, source, normalized, target, status, detail=""):
+        rows.append({"category": category, "source": source, "normalized concept": normalized,
+                     "Ossie destination": target, "status": status, "detail": detail})
+
+    def gap(ref, fallback):
+        findings = findings_by_ref.get(ref, [])
+        if not findings:
+            return "Manual review", fallback
+        status = "Unsupported" if any(f["class"].startswith("Unsupported") for f in findings) else "Manual review"
+        detail = " · ".join(dict.fromkeys(f["message"] for f in findings))
+        return status, detail
+
+    for table in sir["physical"]["tables"]:
+        dataset = next((d for d in concepts["datasets"].values() if d["bo_table"] == table["name"]), None)
+        if dataset and dataset["name"] in datasets:
+            add("Universe table", f"{table['name']} · {table['sir_id']}", dataset["name"],
+                f"datasets.{dataset['name']}", "Canonical",
+                f"Source: {dataset['source']['value']}")
+        else:
+            status, detail = gap(table["sir_id"], "No normalized dataset was produced.")
+            add("Universe table", f"{table['name']} · {table['sir_id']}", "—", "—", status, detail)
+
+    for obj in sir["semantic"]["objects"]:
+        ref = obj["sir_id"]
+        if obj["kind"] in ("dimension", "attribute") and obj.get("field"):
+            normalized = obj["field"]
+            status, detail = "Canonical", ""
+            ds_name, field_name = normalized.split(".", 1)
+            if ds_name not in datasets or field_name not in {f["name"] for f in datasets[ds_name]["fields"]}:
+                status, detail = gap(ref, "The normalized field is absent from the generated Ossie document.")
+            add("Universe object", f"{obj['name']} · {ref}", normalized,
+                f"datasets.{ds_name}.fields[{field_name}]", status, detail)
+        elif obj["kind"] == "measure" and obj.get("metric"):
+            name = obj["metric"]
+            status, detail = ("Canonical", "") if name in metrics else gap(
+                ref, "The normalized metric is absent from the generated Ossie document.")
+            add("Universe object", f"{obj['name']} · {ref}", name, f"metrics[{name}]", status, detail)
+        elif obj["kind"] == "filter":
+            filter_ = next((f for f in concepts["filters"].values() if f["bo_object"] == ref), None)
+            if filter_ and filter_["name"] in extension_filters:
+                expression = filter_["expression"]
+                if expression.get("state") in (pv.NEEDS_HUMAN, pv.UNSUPPORTED):
+                    status = "Manual review"
+                    detail = "Preserved as a BO-specific filter, but its expression needs review."
+                else:
+                    status = "SAP_BO extension"
+                    detail = "Preserved as a BO-specific filter; not a canonical Ossie filter."
+                target = f"nonportable_extensions.SAP_BO.filters[{filter_['name']}]"
+                normalized = filter_["name"]
+            else:
+                status, detail = gap(ref, "No normalized filter was produced.")
+                target, normalized = "—", "—"
+            add("Universe object", f"{obj['name']} · {ref}", normalized, target, status, detail)
+        else:
+            status, detail = gap(ref, "No canonical Ossie element was produced.")
+            add("Universe object", f"{obj['name']} · {ref}", "—", "—", status, detail)
+
+    for join in sir["physical"]["joins"]:
+        relationship = next((r for r in concepts["relationships"] if r["bo_join"] == join["sir_id"]), None)
+        if relationship and relationship["name"] in relationships:
+            add("Universe join", f"{join['bo_id']} · {join['sir_id']}", relationship["name"],
+                f"relationships[{relationship['name']}]", "Canonical",
+                f"Cardinality: {relationship['cardinality']['value']}")
+        else:
+            status, detail = gap(join["sir_id"], "No Ossie relationship was produced.")
+            add("Universe join", f"{join['bo_id']} · {join['sir_id']}", "—", "—", status, detail)
+
+    calcs_by_ref = {calc["sir"]: calc for calc in concepts["report_calcs"]}
+    for report in sir["reports"]:
+        for variable in report["variables"]:
+            calc = calcs_by_ref.get(variable["sir_id"])
+            if calc and calc.get("metric"):
+                name = calc["metric"]
+                status, detail = ("Canonical", "") if name in metrics else gap(
+                    variable["sir_id"], "The normalized metric is absent from the generated Ossie document.")
+                add("Webi variable", f"{report['bo_id']}/{variable['name']} · {variable['sir_id']}", name,
+                    f"metrics[{name}]", status, detail)
+            elif calc and calc.get("field"):
+                normalized = calc["field"]
+                ds_name, field_name = normalized.split(".", 1)
+                status = "Canonical"
+                detail = ""
+                if ds_name not in datasets or field_name not in {
+                        f["name"] for f in datasets[ds_name]["fields"]}:
+                    status, detail = gap(variable["sir_id"], "The normalized field is absent from Ossie.")
+                add("Webi variable", f"{report['bo_id']}/{variable['name']} · {variable['sir_id']}", normalized,
+                    f"datasets.{ds_name}.fields[{field_name}]", status, detail)
+            elif calc and calc["sir"] in extension_calcs:
+                status = "Unsupported" if calc["status"] == "Consumer specific" else "Manual review"
+                add("Webi variable", f"{report['bo_id']}/{variable['name']} · {variable['sir_id']}", "—",
+                    f"nonportable_extensions.SAP_BO.report_calculations[{calc['name']}]", status,
+                    calc.get("reason") or calc["status"])
+            else:
+                status, detail = gap(variable["sir_id"], "No Ossie element or retained report calculation was produced.")
+                add("Webi variable", f"{report['bo_id']}/{variable['name']} · {variable['sir_id']}",
+                    "—", "—", status, detail)
+        for dp in report["data_providers"]:
+            for index, statement in enumerate(dp["statements"], start=1):
+                add("Webi SQL", f"{report['bo_id']}/{dp['id']} · statement {index} · {statement['sir_id']}",
+                    "Reconciliation input", "Not in Ossie semantic model", "Not converted",
+                    "The captured SQL is used as a reconciliation baseline, not exported as an Ossie definition.")
+
+    for prompt in sir["semantic"]["prompts"]:
+        normalized = next((p for p in concepts["parameters"] if p["bo_prompt"] == prompt["sir_id"]), None)
+        if normalized:
+            add("Universe prompt", f"{prompt['name']} · {prompt['sir_id']}", normalized["name"],
+                f"nonportable_extensions.SAP_BO.parameters[{normalized['name']}]", "SAP_BO extension",
+                "Preserved as a BO-specific parameter.")
+        else:
+            status, detail = gap(prompt["sir_id"], "No normalized parameter was produced for this extracted prompt.")
+            add("Universe prompt", f"{prompt['name']} · {prompt['sir_id']}", "—", "—", status, detail)
+
+    for hierarchy in sir["semantic"]["hierarchies"]:
+        normalized = next((h for h in concepts["hierarchies"] if h["sir"] == hierarchy["sir_id"]), None)
+        if normalized:
+            add("Universe hierarchy", f"{hierarchy['name']} · {hierarchy['sir_id']}", normalized["name"],
+                f"nonportable_extensions.SAP_BO.hierarchies[{normalized['name']}]", "SAP_BO extension",
+                "Preserved in the vendor extension; not a canonical Ossie hierarchy.")
+        else:
+            status, detail = gap(hierarchy["sir_id"], "No normalized hierarchy was produced for this extracted item.")
+            add("Universe hierarchy", f"{hierarchy['name']} · {hierarchy['sir_id']}", "—", "—", status, detail)
+
+    for security in sir["semantic"]["security"]:
+        add("Security profile", f"{security['name']} · {security['sir_id']}", "Inventory only",
+            "nonportable_extensions.SAP_BO.security_inventory", "Unsupported",
+            "Inventory is preserved, but security enforcement remains a Unity Catalog policy decision.")
+
+    return {"rows": rows, "findings": concepts["findings"]}
 
 
 def to_yaml(doc: dict) -> str:

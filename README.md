@@ -519,7 +519,7 @@ pipeline**.
 | 1 · Extract | extraction coverage per artifact type and report, the manual comparison checklist (CSV), BO → UC mapping, captured SQL |
 | 2 · Normalize | provenance counts in the client's five classes, findings (unmapped tables, missing cardinalities, theta joins, same-name measures…), metrics, datasets, relationships, report calculations, gap report |
 | 3 · Enrich | LLM proposals for missing descriptions and synonyms (Databricks Apps only) and the review inbox; nothing is exported as a definition until approved |
-| 4 · Ossie | the canonical Ossie YAML with validation; **Open in Ontology Studio** loads it into the normal tabs |
+| 4 · Ossie | a source → normalized concept → Ossie destination map that distinguishes portable canonical elements from `SAP_BO` extensions, with counts and findings for manual review, unsupported, and not-converted items; validated YAML; **Open in Ontology Studio** loads it into the normal tabs |
 | 5 · Metric views | conversion status per element (Direct, Transformed, Partial, Unsupported, Manual), per-view DDL, `deploy.sql` |
 | 6 · Power BI | P1 DAX/TMDL measures, P2 SQL views per report block, P3 DAX extension-vs-override classifier, P4 Publish-to-Power BI notes |
 | 7 · Reconcile | BO SQL (transpiled to Databricks) vs. the metric view, per statement; runs on the warehouse in Databricks Apps |
@@ -527,6 +527,13 @@ pipeline**.
 Deployment stays manual (download `deploy.sql`). Not done by the app: extraction from a live BO server, building the
 Power BI model or reports, and Publish to Power BI (a Databricks private preview). The CLI runs the same pipeline:
 `python -m modules.sapbo run -o runs/cnr`, and `python -m modules.sapbo recon --profile <p> --warehouse <id>`.
+
+The Ossie conversion map traces Universe tables, objects and joins, Webi variables, prompts and hierarchies from
+their extracted IDs through normalized concepts to their destination. Portable datasets, fields, metrics and
+relationships are labeled **Canonical**; BO-specific details such as filters, prompts and hierarchies are labeled
+**SAP_BO extension**. **Manual review** and **Unsupported** rows call out unresolved or nonportable semantics;
+captured Webi SQL is marked **Not converted** because it is used as a reconciliation baseline, not an Ossie
+definition. Any extracted prompt or hierarchy without a normalized counterpart is still listed for review.
 
 ## Model lifecycle: versions and deployment
 

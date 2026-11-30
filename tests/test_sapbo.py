@@ -1,10 +1,11 @@
 """SAP BO POC pipeline on the synthetic CNR Finance bundle (no Databricks needed)."""
+import copy
 import json
 
 import pytest
 
 from modules import metric_views as mvlib
-from modules.sapbo import bo_sql, bundle, consume, enrich, pipeline, webi_formula
+from modules.sapbo import bo_sql, bundle, consume, enrich, pipeline, to_ossie, webi_formula
 from modules.sapbo import provenance as pv
 
 
@@ -97,6 +98,40 @@ def test_provenance_summary_uses_client_classes(res):
 def test_ossie_is_valid(res):
     assert res["ossie_validation"]["ok"], res["ossie_validation"]
     assert "SAP_BO" in res["ossie_yaml"]
+
+
+def test_ossie_conversion_map_explains_destinations_and_gaps(res):
+    conversion = res["ossie_conversion"]
+    rows = conversion["rows"]
+    assert any(r["category"] == "Universe table" and r["status"] == "Canonical"
+               and r["Ossie destination"].startswith("datasets.") for r in rows)
+    assert any(r["category"] == "Universe object" and r["status"] == "Canonical"
+               and r["Ossie destination"].startswith("metrics[") for r in rows)
+    assert any(r["category"] == "Universe join" and r["status"] == "Canonical" for r in rows)
+    assert any(r["category"] == "Universe object" and r["status"] == "SAP_BO extension" for r in rows)
+    assert any(r["category"] == "Webi variable" and r["status"] == "Manual review" for r in rows)
+    assert any(r["category"] == "Webi SQL" and r["status"] == "Not converted" for r in rows)
+    assert any(r["status"] == "Unsupported" for r in rows)
+    assert conversion["findings"] == res["concepts"]["findings"]
+
+
+def test_ossie_conversion_map_marks_unmatched_source_items_for_review(res):
+    sir = copy.deepcopy(res["sir"])
+    sir["physical"]["tables"].append({"name": "UNNORMALIZED", "sir_id": "tbl:UNNORMALIZED"})
+    sir["semantic"]["prompts"].append({"name": "Missing prompt target", "sir_id": "prm:MISSING"})
+    sir["semantic"]["hierarchies"].append({"name": "Missing hierarchy target", "sir_id": "hier:MISSING"})
+
+    rows = to_ossie.conversion_map(sir, res["concepts"], res["ossie"])["rows"]
+    assert {row["status"] for row in rows} <= set(to_ossie.CONVERSION_STATUSES)
+    unmatched = {row["source"]: row for row in rows if row["source"] in {
+        "UNNORMALIZED · tbl:UNNORMALIZED",
+        "Missing prompt target · prm:MISSING",
+        "Missing hierarchy target · hier:MISSING",
+    }}
+    assert unmatched["UNNORMALIZED · tbl:UNNORMALIZED"]["status"] == "Manual review"
+    assert unmatched["UNNORMALIZED · tbl:UNNORMALIZED"]["detail"] == "No normalized dataset was produced."
+    assert unmatched["Missing prompt target · prm:MISSING"]["status"] == "Manual review"
+    assert unmatched["Missing hierarchy target · hier:MISSING"]["status"] == "Manual review"
 
 
 def test_metric_views_pass_checks_and_stack_multi_fact(res):

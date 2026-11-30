@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from modules.sapbo import bundle as bnd
-from modules.sapbo import consume, enrich, pipeline, recon, to_mv
+from modules.sapbo import consume, enrich, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
 
 KEY = "sapbo"
@@ -239,6 +239,38 @@ def _enrich_tab(res, on_databricks):
 
 def _ossie_tab(res, open_in_studio):
     v = res["ossie_validation"]
+    conversion = res["ossie_conversion"]
+    rows = conversion["rows"]
+    counts = {status: sum(row["status"] == status for row in rows)
+              for status in to_ossie.CONVERSION_STATUSES}
+    st.subheader("What this upload becomes")
+    st.markdown("Trace each extracted Universe object and Webi variable to its normalized concept and Ossie "
+                "destination. Canonical elements are portable; SAP_BO extensions retain BO-specific details. "
+                "Report SQL is used for reconciliation, not exported as Ossie definitions.")
+    cols = st.columns(5)
+    for col, (label, value, help_text) in zip(cols, (
+            ("Canonical", counts["Canonical"], "Written as datasets, fields, metrics, or relationships."),
+            ("SAP_BO extensions", counts["SAP_BO extension"], "Retained in the SAP_BO nonportable extension."),
+            ("Manual review", counts["Manual review"], "Could not be mapped automatically; inspect the finding."),
+            ("Unsupported", counts["Unsupported"], "Semantics are not portable; details may remain in an extension."),
+            ("Not converted", counts["Not converted"], "Report SQL remains a reconciliation input."))):
+        col.metric(label, value, help=help_text)
+    view = st.selectbox("Show conversion items", ["All", "Canonical model", "SAP_BO extensions",
+                                                  "Needs review or unsupported", "Not converted"],
+                        key="sapbo_ossie_map_filter")
+    filters = {
+        "Canonical model": {"Canonical"},
+        "SAP_BO extensions": {"SAP_BO extension"},
+        "Needs review or unsupported": {"Manual review", "Unsupported"},
+        "Not converted": {"Not converted"},
+    }
+    visible = [row for row in rows if view == "All" or row["status"] in filters[view]]
+    st.dataframe(_df(visible, ["category", "source", "normalized concept", "Ossie destination", "status", "detail"]),
+                 hide_index=True, use_container_width=True, height=360)
+    if conversion["findings"]:
+        with st.expander(f"Conversion findings ({len(conversion['findings'])})"):
+            st.dataframe(_df(conversion["findings"], ["severity", "kind", "class", "subject_refs", "message"]),
+                         hide_index=True, use_container_width=True)
     (st.success if v["ok"] else st.error)(v["headline"])
     for f in v["findings"][:20]:
         st.caption(f"{f['severity']} · {f['check']} · {f['message']}")

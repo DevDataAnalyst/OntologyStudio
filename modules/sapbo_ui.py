@@ -76,7 +76,8 @@ def _targets():
 def _docs_sidebar(mode: str) -> dict:
     """Universe PDFs/TXT from Designer (UDT, one document) or IDT (Business Layer + Data Foundation per universe)."""
     ss = st.session_state
-    files = st.file_uploader("Universe documents", type=["pdf", "txt", "html", "htm"], accept_multiple_files=True,
+    files = st.file_uploader("Universe documents", type=["pdf", "txt", "html", "htm", "zip"],
+                             accept_multiple_files=True,
                              key="sapbo_docs",
                              help="UDT (.unv): one Designer print per universe with classes/objects and "
                                   "tables/joins. IDT (.unx): two documents per universe, the Business Layer and "

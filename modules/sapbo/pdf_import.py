@@ -1056,7 +1056,32 @@ def build(docs: list[dict], overrides: dict | None = None, mapping: dict | None 
     return {"documents": rows, "universes": universes, "errors": errors}
 
 
+def expand_zips(files: list[tuple[str, bytes]]) -> tuple[list[tuple[str, bytes]], dict | None]:
+    """Unpack .zip uploads: universe documents inside become files; a *mapping*.csv inside becomes the mapping."""
+    import zipfile
+    out, mapping = [], None
+    for name, data in files:
+        if not name.lower().endswith(".zip"):
+            out.append((name, data))
+            continue
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for info in sorted(z.infolist(), key=lambda i: i.filename):
+                fn = info.filename.replace("\\", "/")
+                base = fn.split("/")[-1]
+                if info.is_dir() or base.startswith(".") or "__MACOSX" in fn:
+                    continue
+                low = base.lower()
+                if low.endswith((".pdf", ".txt", ".htm", ".html")) and not low.startswith("readme"):
+                    out.append((base, z.read(info)))
+                elif low.endswith(".csv") and "mapping" in low:
+                    mapping = {**(mapping or {}), **read_mapping_csv(z.read(info).decode("utf-8-sig"))}
+    return out, mapping
+
+
 def from_files(files: list[tuple[str, bytes]], overrides: dict | None = None, mapping: dict | None = None) -> dict:
+    files, zmap = expand_zips(files)
+    if zmap:
+        mapping = {**zmap, **(mapping or {})}
     docs = []
     for name, data in files:
         try:

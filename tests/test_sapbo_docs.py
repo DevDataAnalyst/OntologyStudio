@@ -212,3 +212,18 @@ def test_report_md_lists_documents_and_warnings():
     imp = pi.from_files(_files("business_layer_only/Two_universes_BL.pdf"))
     md = pi.report_md(imp)
     assert "Two_universes_BL.pdf" in md and "missing_data_foundation" in md
+
+
+def test_zip_upload_is_unpacked_with_its_mapping():
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("docs/a.txt", textwrap.dedent(TEXT_BL))
+        z.writestr("docs/b.txt", textwrap.dedent(TEXT_DF))
+        z.writestr("my_mapping.csv", "bo_table,uc_table\nCUST,main.sales.customers\n")
+        z.writestr("README.md", "not a universe")
+    imp = pi.from_files([("sample.zip", buf.getvalue())])
+    assert len(imp["universes"]) == 1 and imp["universes"][0]["complete"]
+    rows = {r["bo_table"]: r["uc_table"] for r in imp["universes"][0]["bundle"]["mapping"]["tables"]}
+    assert rows["CUST"] == "main.sales.customers" and rows["ORD"] == "sap_bo.dbo.ord"

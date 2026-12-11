@@ -6,6 +6,9 @@ extractor where BO is reachable and upload the bundle. The synthetic **CNR Finan
 [`samples/sapbo/cnr_finance`](../../samples/sapbo/cnr_finance) shows every file (regenerate it with
 `python -m modules.sapbo fixture samples/sapbo/cnr_finance`).
 
+No extractor? Universe PDFs from Designer (UDT) or IDT can be turned into the same bundle (without reports): see
+[universe-documents.md](universe-documents.md).
+
 ```
 manifest.json          bundle_version, source_system, extracted_at, extractor, universe, reports[], extraction_methods
 universe.json          the Universe: connection, dataFoundation, businessLayer

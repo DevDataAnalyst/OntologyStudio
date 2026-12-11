@@ -29,6 +29,9 @@ def rebuild(result: dict) -> dict:
     """Regenerate everything downstream of the concepts (after enrichment or review)."""
     sir, c = result["sir"], result["concepts"]
     result["gap_report"] = gaps.gap_report_md(sir, c, result["coverage"])
+    ext = sir["universe"].get("extraction")
+    if ext:
+        result["gap_report"] = _completeness_md(ext) + result["gap_report"]
     result["provenance"] = gaps.provenance_summary(c)
     doc = to_ossie.build(c)
     result["ossie"] = doc
@@ -51,6 +54,16 @@ def rebuild(result: dict) -> dict:
                           for s in consume.PATTERN3_SAMPLES]
     result["recon_plan"] = recon.plan(sir, c, mv)
     return result
+
+
+def _completeness_md(ext: dict) -> str:
+    icon = {"error": "⛔", "warning": "⚠️", "info": "ℹ️"}
+    lines = ["# Universe document completeness", "",
+             f"Built from {ext.get('tool')} universe documents: {', '.join(ext.get('files') or [])}.", "",
+             f"Layers found: {', '.join(ext.get('layers_found') or []) or 'none'} · "
+             f"missing: {', '.join(ext.get('layers_missing') or []) or 'none'}", ""]
+    lines += [f"- {icon.get(w['severity'], '')} {w['message']}" for w in ext.get("warnings", [])]
+    return "\n".join(lines) + "\n\n"
 
 
 def deploy_sql(result: dict, include_p2: bool = True) -> str:

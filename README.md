@@ -89,7 +89,7 @@ The sidebar starts with **0 · Source type**. It decides which sources section �
 |---|---|---|---|
 | **Databricks** | Unity Catalog tables & views | available (inside Databricks Apps) | up to 100 tables and views from any catalog and schemas you can read, with your permissions |
 | **Non-Databricks** | SQLite database or `.sql` script | available | a SQLite file, or DDL in MySQL, Postgres, T-SQL, Oracle, Snowflake, Databricks, BigQuery, Redshift, DuckDB or Teradata |
-| Non-Databricks | SAP BusinessObjects (Universe + reports) | available | an [extract bundle](docs/sapbo/extract-bundle.md) of one Universe and its Web Intelligence reports; opens the SAP BO workspace below |
+| Non-Databricks | SAP BusinessObjects (Universe + reports) | available | an [extract bundle](docs/sapbo/extract-bundle.md) of one Universe and its Web Intelligence reports, or [universe PDFs](docs/sapbo/universe-documents.md) from UDT or IDT; opens the SAP BO workspace below |
 | Non-Databricks | Snowflake | *coming soon* (placeholder) | planned: `INFORMATION_SCHEMA` through a connection stored as an app secret |
 | Non-Databricks | PostgreSQL | *coming soon* (placeholder) | planned: the catalog of a Postgres database (or Lakebase) through a secret |
 | Non-Databricks | Informatica CDGC (glossary overlay) | *coming soon* (placeholder) | planned: glossary terms, owners and certification from Informatica Cloud Data Governance & Catalog, layered on top of the tables |
@@ -524,6 +524,21 @@ pipeline**.
 | 6 · Power BI | P1 DAX/TMDL measures, P2 SQL views per report block, P3 DAX extension-vs-override classifier, P4 Publish-to-Power BI notes |
 | 7 · Reconcile | BO SQL (transpiled to Databricks) vs. the metric view, per statement; runs on the warehouse in Databricks Apps |
 
+### Universe documents (UDT / IDT PDFs)
+
+When nobody can run an extractor against the BO server, pick **Universe documents (PDF: UDT / IDT)** in the sidebar
+and drop the universe PDFs (or TXT/HTML exports) in one go. The app works out, per document, whether it is a
+**Universe Designer (UDT, .unv)** print (one document with classes/objects *and* tables/joins/contexts) or an
+**Information Design Tool (IDT, .unx)** export (one document per layer: **Business Layer** and **Data Foundation**),
+splits documents that hold several universes, pairs each IDT Business Layer with its Data Foundation, and merges them
+into one Ossie model per universe. A missing layer is never silent: *Business Layer only* means no joins,
+cardinalities or table definitions (no relationships, datasets inferred from object SQL), and *Data Foundation only*
+means no business objects or metrics. Both are shown in the sidebar, the Extract tab, the gap report, the Ossie
+`SAP_BO` extension (`extraction_completeness`) and the model's `ai_context`. An optional CSV (`bo_table,uc_table`)
+points the datasets at Unity Catalog; otherwise sources are placeholders `sap_bo.<owner>.<table>`. Details:
+[docs/sapbo/universe-documents.md](docs/sapbo/universe-documents.md). CLI:
+`python -m modules.sapbo docs <pdf>... -o runs/docs [--mapping map.csv]`.
+
 Deployment stays manual (download `deploy.sql`). Not done by the app: extraction from a live BO server, building the
 Power BI model or reports, and Publish to Power BI (a Databricks private preview). The CLI runs the same pipeline:
 `python -m modules.sapbo run -o runs/cnr`, and `python -m modules.sapbo recon --profile <p> --warehouse <id>`.
@@ -914,6 +929,7 @@ python -m pytest tests -q
 | `samples/ossie/retail_star.ossie.yaml` | The retail sample exported to Ossie `0.3.0.dev0` by the app. |
 | `samples/ossie/sales_analytics_0.2.0.dev0.yaml` | A model in the former `0.2.0.dev0` shape: passes with a warning and offers the upgrade. |
 | `samples/ossie/broken_example.ossie.yaml`, `semantic_errors.ossie.yaml` | Deliberately broken files: schema errors, then semantic errors (references, arity, scoping, SQL). |
+| `samples/sapbo/universe_docs/` | Synthetic universe PDFs: a UDT print, an IDT Business Layer + Data Foundation pair, and a Business-Layer-only PDF holding two universes (`make_samples.py` rebuilds them). |
 | `samples/sapbo/cnr_finance/` | Synthetic SAP BO extract bundle: the CNR Finance Universe, 10 Web Intelligence reports and the BO → `cnfinance` table mapping. |
 | `samples/query_logs/northwind_query_log.csv` | 60 Northwind queries by five people from dashboards, notebooks, Genie spaces, a job and the SQL editor, with comments, a popular `net_revenue` and a competing naive `revenue`, for learned snippets and the review queue. |
 

@@ -141,3 +141,34 @@ def test_simple_case_and_outer_joins_are_explained():
     sql = (pathlib.Path(__file__).parent / "data" / "gold_kpi_summary.sql").read_text()
     steps = field_logic.explain_sql(sql)["operating_income"]["steps"]
     assert any(st.startswith("Kept only where") and "ap_invoices" in st for st in steps)
+
+
+def _catalog_without_information_schema(dropped: bool):
+    """A run() where catalog fin has no information_schema; system.information_schema answers instead."""
+    def wrapped(query, params=None):
+        if "`fin`.information_schema.tables" in query or "`fin`.information_schema.columns" in query:
+            raise RuntimeError("[TABLE_OR_VIEW_NOT_FOUND] The table or view fin.information_schema.tables "
+                               "cannot be found.")
+        if "system.information_schema." in query:
+            if dropped:
+                import pandas as pd
+                return pd.DataFrame(columns=["s", "n", "table_type", "table_owner", "comment", "column_name",
+                                             "data_type"])
+            p = {k: v for k, v in (params or {}).items() if k != "cat"}
+            return run(query.replace("system.information_schema.", "`fin`.information_schema.")
+                       .replace("lower(table_catalog) = :cat AND ", ""), p)
+        return run(query, params)
+    return wrapped
+
+
+def test_metadata_falls_back_to_system_information_schema():
+    res = lin.explore_uc(_catalog_without_information_schema(False), ROOT, "Both", 1, 365)
+    nodes = {n["id"]: n for n in res["graph"]["nodes"]}
+    assert [c["name"] for c in nodes["fin.silver.gl_accounts"]["columns"]][:2] == ["account_number", "account_name"]
+    assert res["warnings"] == []
+
+
+def test_dropped_catalog_gives_one_plain_warning():
+    res = lin.explore_uc(_catalog_without_information_schema(True), ROOT, "Both", 1, 365)
+    assert len(res["warnings"]) == 1
+    assert "no longer exist or that you can't see" in res["warnings"][0]

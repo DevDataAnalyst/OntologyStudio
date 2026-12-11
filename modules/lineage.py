@@ -107,7 +107,6 @@ def _metadata(run, tables: list[str]) -> tuple[dict, list[str]]:
         if len(parts) == 3:
             by_cat[parts[0]].append(parts)
     for cat, items in by_cat.items():
-        isc = f"{_bq(cat)}.information_schema"
         pairs = sorted({(s, n) for _, s, n in items})
         conds = " OR ".join(f"(lower(table_schema) = :s{i} AND lower(table_name) = :n{i})"
                             for i in range(len(pairs)))
@@ -115,30 +114,57 @@ def _metadata(run, tables: list[str]) -> tuple[dict, list[str]]:
         for i, (s, n) in enumerate(pairs):
             params[f"s{i}"], params[f"n{i}"] = s, n
         key = lambda s, n: f"{cat}.{s}.{n}".lower()  # noqa: E731
+
+        def query(view: str, cols: str, where: str, order: str = ""):
+            """Read <catalog>.information_schema.<view>; when the catalog has none (dropped catalog, foreign or
+            shared catalog, hive_metastore) fall back to system.information_schema, which spans every catalog."""
+            try:
+                return run(f"SELECT {cols} FROM {_bq(cat)}.information_schema.{view} WHERE {where} {order}", params)
+            except Exception as first:  # noqa: BLE001
+                try:
+                    return run(f"SELECT {cols} FROM system.information_schema.{view} "
+                               f"WHERE lower(table_catalog) = :cat AND ({where}) {order}", params | {"cat": cat.lower()})
+                except Exception:  # noqa: BLE001
+                    raise first from None
+
+        found, failed = set(), []
         try:
-            df = run(f"SELECT lower(table_schema) AS s, lower(table_name) AS n, table_type, table_owner, comment "
-                     f"FROM {isc}.tables WHERE {conds}", params)
+            df = query("tables", "lower(table_schema) AS s, lower(table_name) AS n, table_type, table_owner, comment",
+                       conds)
             for r in df.to_dict("records"):
                 m = meta.get(key(r["s"], r["n"]))
                 if m is not None:
+                    found.add(key(r["s"], r["n"]))
                     m.update(kind=KIND.get(str(r.get("table_type") or "").upper(),
                                            str(r.get("table_type") or "Table").replace("_", " ").title()),
                              owner=r.get("table_owner") or "", comment=r.get("comment") or "")
         except Exception as e:  # noqa: BLE001
-            warnings.append(f"Table details unavailable for catalog {cat} ({str(e)[:120]}).")
+            failed.append(f"table details ({_short(e)})")
         try:
-            df = run(f"SELECT lower(table_schema) AS s, lower(table_name) AS n, column_name, data_type, comment "
-                     f"FROM {isc}.columns WHERE {conds} ORDER BY s, n, ordinal_position", params)
+            df = query("columns", "lower(table_schema) AS s, lower(table_name) AS n, column_name, data_type, comment",
+                       conds, "ORDER BY s, n, ordinal_position")
             for r in df.to_dict("records"):
                 m = meta.get(key(r["s"], r["n"]))
                 if m is not None:
+                    found.add(key(r["s"], r["n"]))
                     m["columns"].append({"name": r["column_name"], "type": str(r.get("data_type") or ""),
                                          "comment": str(r.get("comment") or "")})
         except Exception as e:  # noqa: BLE001
-            warnings.append(f"Columns unavailable for catalog {cat} ({str(e)[:120]}).")
+            failed.append(f"columns ({_short(e)})")
+        if failed:
+            warnings.append(f"Catalog {cat}: couldn't read {' or '.join(failed)}. Its tables are shown without "
+                            "columns.")
+        else:
+            gone = sorted(f"{cat}.{s}.{n}" for s, n in pairs if key(s, n) not in found)
+            if gone:
+                for t in gone:
+                    meta[t.lower()]["missing"] = True
+                warnings.append(f"Lineage history mentions {len(gone)} table(s) that no longer exist or that you "
+                                f"can't see ({', '.join(gone[:4])}{'…' if len(gone) > 4 else ''}); they are shown "
+                                "without columns.")
         try:
             df = run(f"SELECT lower(schema_name) AS s, lower(table_name) AS n, tag_name, tag_value "
-                     f"FROM {isc}.table_tags WHERE "
+                     f"FROM {_bq(cat)}.information_schema.table_tags WHERE "
                      + conds.replace("table_schema", "schema_name"), params)
             for r in df.to_dict("records"):
                 m = meta.get(key(r["s"], r["n"]))
@@ -147,6 +173,14 @@ def _metadata(run, tables: list[str]) -> tuple[dict, list[str]]:
         except Exception:  # noqa: BLE001  (tags are optional)
             pass
     return meta, warnings
+
+
+def _short(e: Exception) -> str:
+    msg = str(e).splitlines()[0]
+    if "TABLE_OR_VIEW_NOT_FOUND" in msg or "NO_SUCH_CATALOG" in msg:
+        return "the catalog has no information_schema: it was dropped, or it is a foreign, shared or "\
+               "hive_metastore catalog you can't read"
+    return msg[:120]
 
 
 def is_gold(table: str) -> bool:

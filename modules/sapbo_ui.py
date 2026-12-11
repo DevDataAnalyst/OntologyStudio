@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from modules.sapbo import bundle as bnd
-from modules.sapbo import consume, enrich, pipeline, recon, to_mv, to_ossie
+from modules.sapbo import consume, enrich, pdf_import, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
 
 KEY = "sapbo"
@@ -19,10 +19,14 @@ KEY = "sapbo"
 def sidebar(on_databricks: bool) -> dict:
     """Sidebar inputs for the SAP BO source. Returns the selection; runs the pipeline on click."""
     ss = st.session_state
-    mode = st.radio("Extract bundle", ["Synthetic CNR Finance sample", "Upload a bundle (.zip)", "BO server (REST)"],
+    mode = st.radio("Extract bundle", ["Synthetic CNR Finance sample", "Upload a bundle (.zip)",
+                                       DOCS_MODE, "BO server (REST)"],
                     key="sapbo_mode", help="A bundle is what the extractor captured from BusinessObjects: Universe, "
-                                           "10 reports with their SQL, and the BO → Unity Catalog table mapping.")
+                                           "10 reports with their SQL, and the BO → Unity Catalog table mapping. "
+                                           "Universe documents are the PDF/TXT prints of UDT or IDT universes.")
     up = None
+    if mode == DOCS_MODE:
+        return _docs_sidebar(mode)
     if mode == "Upload a bundle (.zip)":
         up = st.file_uploader("Extract bundle", type=["zip"], key="sapbo_zip")
     elif mode == "BO server (REST)":
@@ -52,6 +56,125 @@ def sidebar(on_databricks: bool) -> dict:
     return {"mode": mode}
 
 
+DOCS_MODE = "Universe documents (PDF: UDT / IDT)"
+LAYER_ICON = {True: "✅", False: "⛔"}
+SHORT = {"missing_data_foundation": "Data Foundation PDF missing: no joins or table definitions, so no "
+                                    "relationships. Add it, or convert anyway (details in 1 · Extract).",
+         "missing_business_layer": "Business Layer PDF missing: no dimensions, measures or filters. Add it, or "
+                                   "convert anyway (details in 1 · Extract).",
+         "udt_no_tables": "This UDT print has no Tables/Joins section: reprint with them included.",
+         "nothing_found": "No universe content recognised."}
+
+
+def _targets():
+    c1, c2 = st.columns(2)
+    catalog = c1.text_input("Target catalog", value="cnfinance", key="sapbo_catalog")
+    schema = c2.text_input("Target schema", value="semantic", key="sapbo_schema")
+    return catalog, schema
+
+
+def _docs_sidebar(mode: str) -> dict:
+    """Universe PDFs/TXT from Designer (UDT, one document) or IDT (Business Layer + Data Foundation per universe)."""
+    ss = st.session_state
+    files = st.file_uploader("Universe documents", type=["pdf", "txt", "html", "htm"], accept_multiple_files=True,
+                             key="sapbo_docs",
+                             help="UDT (.unv): one Designer print per universe with classes/objects and "
+                                  "tables/joins. IDT (.unx): two documents per universe, the Business Layer and "
+                                  "the Data Foundation ('Save As' PDF in IDT). Drop all of them at once; they are "
+                                  "grouped by universe automatically.")
+    map_up = st.file_uploader("Optional: BO table → Unity Catalog mapping (CSV: bo_table,uc_table)", type=["csv"],
+                              key="sapbo_docs_map")
+    catalog, schema = _targets()
+    if not files:
+        st.caption("Tip: the repo has synthetic examples in samples/sapbo/universe_docs (UDT, IDT pair, and a "
+                   "Business-Layer-only PDF with two universes).")
+        return {"mode": mode}
+    sig = tuple((f.name, f.size) for f in files) + ((map_up.name, map_up.size) if map_up else ())
+    overrides = ss.setdefault("sapbo_docs_overrides", {})
+    if ss.get("sapbo_docs_sig") != sig:
+        ss["sapbo_docs_sig"], ss["sapbo_docs_overrides"] = sig, {}
+        overrides = ss["sapbo_docs_overrides"]
+    mapping = pdf_import.read_mapping_csv(map_up.getvalue().decode("utf-8-sig")) if map_up else None
+    imp = pdf_import.from_files([(f.name, f.getvalue()) for f in files], overrides, mapping)
+    ss["sapbo_doc_import"] = imp
+    for e in imp["errors"]:
+        st.error(f"{e['file']}: {e['error']}")
+    for u in imp["universes"]:
+        bl, dfl = pdf_import.BUSINESS in u["layers"], pdf_import.FOUNDATION in u["layers"]
+        st.markdown(f"**{u['name']}** · {u['tool']} · {LAYER_ICON[bl]} Business Layer · {LAYER_ICON[dfl]} "
+                    f"Data Foundation")
+        for w in u["warnings"]:
+            if w["severity"] == "error":
+                st.error(SHORT.get(w["code"], w["message"]), icon="⛔")
+    with st.expander("Documents and grouping", expanded=any(not u["complete"] for u in imp["universes"])):
+        df = pd.DataFrame([{"file": r["file"], "part": f"{r['part']}/{r['parts_in_file']}",
+                            "tool": r["tool"], "layers": ", ".join(r["layers"]) or "none",
+                            "universe": r["universe"], "paired by": r["paired_by"]} for r in imp["documents"]])
+        if not df.empty:
+            edited = st.data_editor(df, hide_index=True, use_container_width=True, key="sapbo_docs_editor",
+                                    disabled=["file", "part", "tool", "layers", "paired by"])
+            st.caption("Edit **universe** to regroup documents, e.g. to pair a Data Foundation with its Business "
+                       "Layer by hand.")
+            new = {f"{r['file']}#{r['part']}": e for r, e in zip(imp["documents"], edited["universe"])
+                   if e and e != r["universe"]}
+            if new:
+                overrides.update(new)
+                st.rerun()
+        st.download_button("Download import report (Markdown)", pdf_import.report_md(imp),
+                           "universe_import_report.md", "text/markdown", use_container_width=True)
+    names = [u["name"] for u in imp["universes"] if u["layers"]]
+    if not names:
+        st.warning("No universe content was recognised in these documents.")
+        return {"mode": mode}
+    pick = st.selectbox("Universe to convert", names, key="sapbo_docs_pick")
+    if st.button("Run SAP BO pipeline", type="primary", use_container_width=True):
+        u = next(x for x in imp["universes"] if x["name"] == pick)
+        try:
+            ss[KEY] = pipeline.run(u["bundle"], catalog, schema, True)
+            ss["sapbo_view"] = True
+            ss.pop("sapbo_recon", None)
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Pipeline failed: {e}")
+    if len(names) > 1:
+        st.download_button("Download every universe as Ossie YAML (.zip)", _all_ossie_zip(imp, catalog, schema),
+                           "universes_ossie.zip", "application/zip", use_container_width=True)
+    if ss.get(KEY) is not None:
+        ss.setdefault("sapbo_view", True)
+        st.toggle("Show the SAP BO workspace", key="sapbo_view")
+    return {"mode": mode}
+
+
+def _all_ossie_zip(imp: dict, catalog: str, schema: str) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for u in imp["universes"]:
+            if not u["layers"]:
+                continue
+            res = pipeline.run(u["bundle"], catalog, schema, True)
+            stem = res["ossie"]["name"]
+            z.writestr(f"{stem}.ossie.yaml", res["ossie_yaml"])
+            z.writestr(f"{stem}_gap_report.md", res["gap_report"])
+        z.writestr("import_report.md", pdf_import.report_md(imp))
+    return buf.getvalue()
+
+
+def _doc_import_panel(sir: dict) -> None:
+    ext = sir["universe"].get("extraction")
+    if not ext:
+        return
+    st.markdown(f"**Built from {ext['tool']} universe documents:** {', '.join(ext['files'])}")
+    c = st.columns(2)
+    c[0].markdown("Layers found: " + (", ".join(ext["layers_found"]) or "none"))
+    c[1].markdown("Missing: " + (", ".join(ext["layers_missing"]) or "nothing"))
+    show = {"error": st.error, "warning": st.warning, "info": st.info}
+    for w in ext["warnings"]:
+        show.get(w["severity"], st.info)(w["message"])
+    st.caption("No Web Intelligence reports come with universe documents, so report coverage, report "
+               "calculations and reconciliation stay empty.")
+
+
 def _df(rows, cols=None):
     df = pd.DataFrame(rows)
     if cols and not df.empty:
@@ -79,7 +202,9 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
         st.stop()
     sir, c, cov, mvr = res["sir"], res["concepts"], res["coverage"], res["mv"]
     m = st.columns(6)
-    m[0].metric("Extraction coverage", f"{cov['pct']}%", help="Required artifacts captured (target ≥95%)")
+    m[0].metric("Extraction coverage", f"{cov['pct']}%" if sir["reports"] else "n/a",
+                help="Required artifacts captured (target ≥95%)" if sir["reports"] else
+                "Coverage is measured against what the reports need; this bundle has no reports.")
     m[1].metric("Datasets", len(c["datasets"]))
     m[2].metric("Metrics", len(c["metrics"]))
     m[3].metric("Findings", len(c["findings"]))
@@ -106,8 +231,18 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
 def _extract_tab(res):
     sir, cov = res["sir"], res["coverage"]
     u = sir["universe"]
-    st.subheader(f"Universe {u['name']} ({u['type']}, source dialect {u['dialect']})")
+    st.subheader(f"Universe {u['name']} ({u['type']}, source dialect {u['dialect'] or 'generic SQL'})")
+    _doc_import_panel(sir)
     st.caption(" · ".join(f"{k}: {v}" for k, v in (sir.get("extraction_methods") or {}).items()))
+    if not sir["reports"]:
+        st.markdown("**Business objects as extracted**")
+        st.dataframe(_df([{"id": o["bo_id"], "type": o["kind"], "folder": o["folder"], "name": o["name"],
+                           "select": o["select"], "where": o.get("where")} for o in sir["semantic"]["objects"]]),
+                     hide_index=True, use_container_width=True, height=300)
+        st.markdown("**BO table → Ossie source**")
+        st.dataframe(_df([{"bo_table": k, "source": v.get("uc_table") or "— not mapped —"}
+                          for k, v in sir["mapping"].items()]), hide_index=True, use_container_width=True)
+        return
     st.markdown(f"**{cov['captured']} of {cov['required']}** artifacts the selected reports need were captured "
                 f"(**{cov['pct']}%**, target ≥95% {'met ✅' if cov['target_met'] else 'not met ⚠️'}). "
                 "Coverage counts only what the reports need, not total metadata volume.")
@@ -130,7 +265,10 @@ def _extract_tab(res):
     st.dataframe(_df([{"bo_table": k, "uc_table": v.get("uc_table") or "— not mapped —",
                        "primary key": ", ".join(v.get("uc_primary_key") or [])} for k, v in sir["mapping"].items()]),
                  hide_index=True, use_container_width=True)
-    with st.expander("Report SQL as captured"):
+    with st.expander("Report SQL as captured", expanded=False) if sir["reports"] else st.container():
+        if not sir["reports"]:
+            st.caption("No reports in this bundle.")
+            return
         rid = st.selectbox("Report", [r["bo_id"] for r in sir["reports"]], key="sapbo_sql_r")
         r = next(x for x in sir["reports"] if x["bo_id"] == rid)
         for dp in r["data_providers"]:
@@ -328,7 +466,10 @@ def _pbi_tab(res):
                            "not converted": ", ".join(v["not_converted"])} for v in res["p2_views"]]),
                      hide_index=True, use_container_width=True)
         pick = st.selectbox("View", [v["name"] for v in res["p2_views"]], key="sapbo_p2")
-        st.code(next(v["ddl"] for v in res["p2_views"] if v["name"] == pick), language="sql")
+        if pick:
+            st.code(next(v["ddl"] for v in res["p2_views"] if v["name"] == pick), language="sql")
+        else:
+            st.caption("No report blocks in this bundle, so there are no per-block views.")
         st.dataframe(_df([{"measure": k, "summarize by": v} for k, v in flags.items()]), hide_index=True)
     elif sub.startswith("3"):
         st.markdown("A **presentation extension** only combines governed measures (YoY %, rolling averages, "
@@ -379,6 +520,9 @@ def _recon_tab(res, run_sql):
     if rows:
         st.json(recon.summary(rows))
         st.dataframe(_df(rows), hide_index=True, use_container_width=True)
+    if not items:
+        st.caption("No report SQL in this bundle, so there is nothing to reconcile.")
+        return
     pick = st.selectbox("Comparison SQL", [f"{i['report']}/{i['data_provider']}" for i in items], key="sapbo_rc")
     it = next(i for i in items if f"{i['report']}/{i['data_provider']}" == pick)
     st.code(it["compare_sql"] or it["reason"], language="sql")

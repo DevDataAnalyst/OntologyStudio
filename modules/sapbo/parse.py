@@ -29,7 +29,7 @@ def _finding(kind: str, severity: str, message: str, refs=None, klass: str = "Re
 
 def to_sir(b: dict) -> dict:
     u = b["universe"]
-    dialect = (u.get("connection") or {}).get("dialect", "ansi")
+    dialect = (u.get("connection") or {}).get("dialect") or ""
     df, bl = u.get("dataFoundation", {}), u.get("businessLayer", {})
     findings: list[dict] = []
 
@@ -168,7 +168,8 @@ def to_sir(b: dict) -> dict:
         "extraction_methods": (b.get("manifest") or {}).get("extraction_methods", {}),
         "universe": {"id": u.get("id"), "cuid": u.get("cuid"), "name": u.get("name"), "type": u.get("type"),
                      "description": u.get("description", ""), "dialect": dialect,
-                     "qualifier": (u.get("connection") or {}).get("qualifier")},
+                     "qualifier": (u.get("connection") or {}).get("qualifier"),
+                     "extraction": (b.get("manifest") or {}).get("document_import")},
         "physical": {"tables": tables, "joins": joins, "contexts": contexts},
         "semantic": {"objects": objects, "prompts": prompts, "hierarchies": hierarchies, "security": security},
         "reports": reports, "mapping": mapping, "findings": findings,

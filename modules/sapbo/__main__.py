@@ -3,6 +3,8 @@ CLI for the SAP BO POC pipeline (no Databricks needed for the deterministic stag
 
   python -m modules.sapbo run   [BUNDLE] -o runs/cnr       # bundle folder or .zip; default: synthetic sample
   python -m modules.sapbo fixture samples/sapbo/cnr_finance # regenerate the synthetic bundle
+  python -m modules.sapbo docs a_BL.pdf a_DF.pdf b.pdf -o runs/docs [--mapping map.csv]
+                                                           # UDT/IDT universe PDFs -> one Ossie model per universe
   python -m modules.sapbo recon [BUNDLE] --profile <databricks-cli-profile> --warehouse <id>
 """
 from __future__ import annotations
@@ -11,7 +13,7 @@ import argparse
 import json
 import sys
 
-from . import bundle, fixture, pipeline, recon
+from . import bundle, fixture, pdf_import, pipeline, recon
 
 
 def main(argv=None) -> int:
@@ -31,7 +33,36 @@ def main(argv=None) -> int:
     c.add_argument("--warehouse", required=True)
     c.add_argument("--catalog", default="cnfinance")
     c.add_argument("--schema", default="semantic")
+    d = sub.add_parser("docs", help="UDT / IDT universe documents (PDF/TXT) -> one Ossie model per universe")
+    d.add_argument("files", nargs="+")
+    d.add_argument("-o", "--out", default="runs/universe_docs")
+    d.add_argument("--mapping", help="CSV bo_table,uc_table")
+    d.add_argument("--catalog", default="cnfinance")
+    d.add_argument("--schema", default="semantic")
     a = ap.parse_args(argv)
+
+    if a.cmd == "docs":
+        import pathlib
+        mapping = pdf_import.read_mapping_csv(pathlib.Path(a.mapping).read_text(encoding="utf-8-sig")) \
+            if a.mapping else None
+        imp = pdf_import.from_files([(pathlib.Path(f).name, pathlib.Path(f).read_bytes()) for f in a.files],
+                                    mapping=mapping)
+        out = pathlib.Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "import_report.md").write_text(pdf_import.report_md(imp), encoding="utf-8")
+        summary = {"out": str(out), "errors": imp["errors"], "universes": []}
+        for u in imp["universes"]:
+            if not u["layers"]:
+                continue
+            res = pipeline.run(u["bundle"], a.catalog, a.schema)
+            folder = pipeline.write_run(res, out / res["ossie"]["name"])
+            (folder / "bundle.zip").write_bytes(bundle.to_zip(u["bundle"]))
+            summary["universes"].append({"name": u["name"], "tool": u["tool"], "complete": u["complete"],
+                                         "missing": u["missing"], "ossie": res["ossie_validation"]["headline"],
+                                         "folder": str(folder),
+                                         "warnings": [f"{w['severity']}: {w['code']}" for w in u["warnings"]]})
+        print(json.dumps(summary, indent=2))
+        return 0
 
     if a.cmd == "fixture":
         print(fixture.write(a.dir))

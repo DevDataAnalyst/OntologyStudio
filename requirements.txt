@@ -5,3 +5,4 @@ pandas>=2.2.0
 pyyaml>=6.0
 sqlglot>=27.0
 jsonschema>=4.18
+pypdf>=4.0

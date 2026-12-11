@@ -21,6 +21,7 @@ from __future__ import annotations
 import yaml
 
 from . import provenance as pv
+from .pdf_import import completeness_note
 
 VERSION = "0.3.0.dev0"
 VENDOR = "SAP_BO"
@@ -150,6 +151,7 @@ def build(c: dict, name: str | None = None) -> dict:
         "nonportable_extensions": _ext({
             "universe": {"id": u["id"], "cuid": u["cuid"], "name": u["name"], "type": u["type"],
                          "source_dialect": u["dialect"]},
+            "extraction_completeness": _completeness(u.get("extraction")),
             "hierarchies": c["hierarchies"], "parameters": c["parameters"],
             "filters": [{"name": f["name"], "label": f["label"], "expression": f["expression"]["value"],
                          "parameters": f["parameters"], "description": pv.approved_value(f["description"])}
@@ -162,7 +164,20 @@ def build(c: dict, name: str | None = None) -> dict:
                                      for k in dict.fromkeys(f["kind"] for f in c["findings"])}},
         }),
     }
+    note = completeness_note(u.get("extraction"))
+    if note:
+        doc["ai_context"] = {"instructions": note}
     return doc
+
+
+def _completeness(status: dict | None) -> dict | None:
+    """Universe document import status (which layers came in, what is missing) for the SAP_BO extension."""
+    if not status:
+        return None
+    return {"tool": status.get("tool"), "complete": status.get("complete"),
+            "layers_found": status.get("layers_found"), "layers_missing": status.get("layers_missing"),
+            "files": status.get("files"),
+            "warnings": [f"{w['severity']}: {w['message']}" for w in status.get("warnings", [])]}
 
 
 def conversion_map(sir: dict, concepts: dict, doc: dict) -> dict:

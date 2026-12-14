@@ -14,6 +14,8 @@ Every SQL statement runs **as the signed-in user** (on-behalf-of-user authorizat
 
 On top of the modeled ontology, the studio keeps it governed and learning: **domains** that narrow what Ask searches, **certified** metrics and tables, governed wiki **pages**, **learned snippets** mined from query history with an authority score, a **review queue** that proposes what to promote or certify, and a **monitor** with request traces, feedback, cost and per-user budgets. An **Ask** tab shows whether the ontology actually helps an LLM: it writes SQL for the same question with and without the ontology, side by side. Before any SQL it checks that the model covers the question, and a **SQL checker** tests every query against the model and the data (unknown columns, joins the model does not know, double counting, misspelled values, percent vs fraction) before you see it.
 
+**Setting it up in your own workspace?** Follow the step-by-step [Databricks setup guide](docs/setup/databricks-setup.md). To rebuild the app from scratch with an AI coding tool, give it [the rebuild prompt](docs/rebuild/ontology-studio-rebuild-prompt.md).
+
 No Databricks workspace handy? The same engine runs locally on a SQLite file or a `.sql` script, in the app or from a [command-line interface](#command-line-interface).
 
 <p align="center">
@@ -30,6 +32,7 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 - [SAP BusinessObjects migration workspace](#sap-businessobjects-migration-workspace)
 - [Model lifecycle: versions and deployment](#model-lifecycle-versions-and-deployment)
 - [Architecture](#architecture) and [who runs what](#who-runs-what)
+- [Setup guide for your own workspace](docs/setup/databricks-setup.md) · [AI rebuild prompt](docs/rebuild/ontology-studio-rebuild-prompt.md)
 - [Deploy to Databricks Apps](#deploy-to-databricks-apps), [Databricks Free Edition](#databricks-free-edition) and [permissions](#permissions-users-need)
 - [Configuration](#configuration) and [themes](#light-and-dark-themes)
 - [Run locally](#run-locally) · [Command-line interface](#command-line-interface) · [Tests](#tests) · [Samples](#samples) · [Project layout](#project-layout)
@@ -888,7 +891,7 @@ python -m pip install -r requirements.txt pytest
 python -m pytest tests -q
 ```
 
-69 tests, no workspace needed (Databricks calls are faked):
+138 tests, no workspace needed (Databricks calls are faked):
 
 | File | Covers |
 |---|---|

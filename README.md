@@ -516,6 +516,7 @@ pipeline**.
 
 | Tab | What it does |
 |---|---|
+| 🔎 Analyze Metadata | opens as soon as a bundle or universe documents are loaded, before the pipeline runs: metadata health score, Data Foundation (tables, columns, joins, contexts), Business Layer (classes, objects, measures, filters, LOVs, prompts, hierarchies, security, `@functions`), reports (data providers, query filters, blocks, object usage), calculations, column lineage from Unity Catalog to report, and design checks (loops, chasm/fan traps, duplicates, unused content); CSV/JSON/Markdown downloads. See [docs/sapbo/analyze-metadata.md](docs/sapbo/analyze-metadata.md) |
 | 1 · Extract | extraction coverage per artifact type and report, the manual comparison checklist (CSV), BO → UC mapping, captured SQL |
 | 2 · Normalize | provenance counts in the client's five classes, findings (unmapped tables, missing cardinalities, theta joins, same-name measures…), metrics, datasets, relationships, report calculations, gap report |
 | 3 · Enrich | LLM proposals for missing descriptions and synonyms (Databricks Apps only) and the review inbox; nothing is exported as a definition until approved |

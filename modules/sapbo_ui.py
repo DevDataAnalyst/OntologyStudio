@@ -9,6 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from modules import sapbo_analyze_ui
 from modules.sapbo import bundle as bnd
 from modules.sapbo import consume, enrich, pdf_import, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
@@ -39,10 +40,23 @@ def sidebar(on_databricks: bool) -> dict:
     report_metrics = st.checkbox("Include report-level calculations in the metric views", value=True,
                                  key="sapbo_rm", help="Off: only Universe measures become governed metrics; "
                                                       "report variables stay in the gap report.")
-    can = mode == "Synthetic CNR Finance sample" or up is not None
+    loaded = _load_upload(up) if up is not None else []
+    if mode == "Upload a bundle (.zip)" and up is None:
+        ss.pop("sapbo_zip_sig", None)
+    if ss.get("sapbo_zip_note") and up is not None:
+        st.info(ss["sapbo_zip_note"])
+    pick = None
+    if len(loaded) > 1:
+        pick = st.selectbox("Universe to convert", [x["name"] for x in loaded], key="sapbo_zip_pick")
+    can = mode == "Synthetic CNR Finance sample" or bool(loaded)
     if st.button("Run SAP BO pipeline", type="primary", use_container_width=True, disabled=not can):
         try:
-            b = bnd.sample() if mode.startswith("Synthetic") else bnd.load(up.getvalue())
+            if mode.startswith("Synthetic"):
+                b = bnd.sample()
+                _set_sources(mode, [{"name": b["universe"].get("name") or "CNR Finance", "bundle": b,
+                                     "sig": "sample"}])
+            else:
+                b = next(x["bundle"] for x in loaded if pick is None or x["name"] == pick)
             ss[KEY] = pipeline.run(b, catalog, schema, report_metrics)
             ss["sapbo_view"] = True
             ss.pop("sapbo_recon", None)
@@ -54,6 +68,48 @@ def sidebar(on_databricks: bool) -> dict:
         ss.setdefault("sapbo_view", True)
         st.toggle("Show the SAP BO workspace", key="sapbo_view")
     return {"mode": mode}
+
+
+AN_SOURCES = "sapbo_an_sources"
+
+
+def _load_upload(up) -> list[dict]:
+    """Read an uploaded .zip once: an extract bundle, or (detected) a zip of universe documents. The result feeds
+    🔎 Analyze Metadata straight away, before the pipeline runs."""
+    ss = st.session_state
+    sig = ("zip", up.name, up.size)
+    if ss.get("sapbo_zip_sig") == sig:
+        return _sources()
+    ss["sapbo_zip_sig"] = sig
+    ss["sapbo_zip_note"] = None
+    data = up.getvalue()
+    out = []
+    try:
+        b = bnd.load(data)
+        out = [{"name": b["universe"].get("name") or up.name, "bundle": b, "sig": sig}]
+    except Exception as e:  # noqa: BLE001
+        imp = pdf_import.from_files([(up.name, data)])
+        out = [{"name": u["name"], "bundle": u["bundle"], "sig": sig} for u in imp["universes"] if u["layers"]]
+        if out:
+            ss["sapbo_zip_note"] = (f"This zip holds universe documents, not an extract bundle: {len(out)} "
+                                    "universe(s) recognised. They are analysed and converted like the Universe "
+                                    "documents option.")
+        else:
+            st.error(f"Not an extract bundle ({e}) and no universe documents recognised.")
+    _set_sources("Upload a bundle (.zip)", out)
+    ss.pop(KEY, None)
+    ss["sapbo_view"] = True
+    return out
+
+
+def _set_sources(mode: str, sources: list[dict]) -> None:
+    st.session_state.setdefault(AN_SOURCES, {})[mode] = sources
+
+
+def _sources() -> list[dict]:
+    """What 🔎 Analyze Metadata shows: the upload of the extract-bundle option picked in the sidebar."""
+    ss = st.session_state
+    return (ss.get(AN_SOURCES) or {}).get(ss.get("sapbo_mode"), [])
 
 
 DOCS_MODE = "Universe documents (PDF: UDT / IDT)"
@@ -87,6 +143,7 @@ def _docs_sidebar(mode: str) -> dict:
                               key="sapbo_docs_map")
     catalog, schema = _targets()
     if not files:
+        _set_sources(mode, [])
         st.caption("Tip: the repo has synthetic examples in samples/sapbo/universe_docs (UDT, IDT pair, and a "
                    "Business-Layer-only PDF with two universes).")
         return {"mode": mode}
@@ -124,6 +181,9 @@ def _docs_sidebar(mode: str) -> dict:
         st.download_button("Download import report (Markdown)", pdf_import.report_md(imp),
                            "universe_import_report.md", "text/markdown", use_container_width=True)
     names = [u["name"] for u in imp["universes"] if u["layers"]]
+    _set_sources(mode, [{"name": u["name"], "bundle": u["bundle"],
+                         "sig": ("docs", sig, tuple(sorted(overrides.items())))}
+                        for u in imp["universes"] if u["layers"]])
     if not names:
         st.warning("No universe content was recognised in these documents.")
         return {"mode": mode}
@@ -191,6 +251,15 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
     ss = st.session_state
     res = ss.get(KEY)
     st.title("SAP BusinessObjects → Ossie → Metric views")
+    sources = _sources()
+    if res is None and sources:
+        st.caption("Your upload is loaded. Explore its metadata below, then **Run SAP BO pipeline** in the sidebar "
+                   "for the conversion steps (Extract · Normalize · Enrich · Ossie · Metric views · Power BI · "
+                   "Reconcile).")
+        tab, = st.tabs(["🔎 Analyze Metadata"])
+        with tab:
+            sapbo_analyze_ui.analyze_tab(sources)
+        st.stop()
     if res is None:
         st.markdown(
             "Pick an **extract bundle** in the sidebar and **Run SAP BO pipeline**. The synthetic *CNR Finance* "
@@ -211,21 +280,23 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
     m[3].metric("Findings", len(c["findings"]))
     m[4].metric("Ossie", "valid" if res["ossie_validation"]["ok"] else "errors")
     m[5].metric("Metric views", len(mvr["views"]))
-    tabs = st.tabs(["1 · Extract", "2 · Normalize", "3 · Enrich", "4 · Ossie", "5 · Metric views", "6 · Power BI",
-                    "7 · Reconcile"])
+    tabs = st.tabs(["🔎 Analyze Metadata", "1 · Extract", "2 · Normalize", "3 · Enrich", "4 · Ossie",
+                    "5 · Metric views", "6 · Power BI", "7 · Reconcile"])
     with tabs[0]:
-        _extract_tab(res)
+        sapbo_analyze_ui.analyze_tab(sources)
     with tabs[1]:
-        _normalize_tab(res)
+        _extract_tab(res)
     with tabs[2]:
-        _enrich_tab(res, on_databricks)
+        _normalize_tab(res)
     with tabs[3]:
-        _ossie_tab(res, open_in_studio)
+        _enrich_tab(res, on_databricks)
     with tabs[4]:
-        _mv_tab(res)
+        _ossie_tab(res, open_in_studio)
     with tabs[5]:
-        _pbi_tab(res)
+        _mv_tab(res)
     with tabs[6]:
+        _pbi_tab(res)
+    with tabs[7]:
         _recon_tab(res, run_sql)
 
 

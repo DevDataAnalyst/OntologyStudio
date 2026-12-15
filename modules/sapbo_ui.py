@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from modules import sapbo_analyze_ui
+from modules import rule_engine_ui, sapbo_analyze_ui
 from modules.sapbo import bundle as bnd
 from modules.sapbo import consume, enrich, pdf_import, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
@@ -104,6 +104,18 @@ def _load_upload(up) -> list[dict]:
 
 def _set_sources(mode: str, sources: list[dict]) -> None:
     st.session_state.setdefault(AN_SOURCES, {})[mode] = sources
+
+
+def loaded_sources() -> list[dict]:
+    """Every SAP BO upload currently loaded (any sidebar option), for the ⚙️ Rule Engine input picker."""
+    seen, out = set(), []
+    for lst in (st.session_state.get(AN_SOURCES) or {}).values():
+        for s in lst or []:
+            k = (s.get("sig"), s["name"])
+            if k not in seen:
+                seen.add(k)
+                out.append(s)
+    return out
 
 
 def _sources() -> list[dict]:
@@ -247,7 +259,7 @@ def _state(rec):
     return (rec or {}).get("state", "")
 
 
-def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None:
+def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_rules_model=None) -> None:
     ss = st.session_state
     res = ss.get(KEY)
     st.title("SAP BusinessObjects → Ossie → Metric views")
@@ -256,12 +268,17 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
         st.caption("Your upload is loaded. Explore its metadata below, then **Run SAP BO pipeline** in the sidebar "
                    "for the conversion steps (Extract · Normalize · Enrich · Ossie · Metric views · Power BI · "
                    "Reconcile).")
-        tab, = st.tabs(["🔎 Analyze Metadata"])
+        tab, tab_rules = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine"])
         with tab:
             sapbo_analyze_ui.analyze_tab(sources)
+        with tab_rules:
+            rule_engine_ui.rule_engine_tab(None, sources, open_rules_model)
         st.stop()
     if res is None:
-        st.markdown(
+        tab_start, tab_rules = st.tabs(["🏠 Get started", "⚙️ Rule Engine"])
+        with tab_rules:
+            rule_engine_ui.rule_engine_tab(None, None, open_rules_model)
+        tab_start.markdown(
             "Pick an **extract bundle** in the sidebar and **Run SAP BO pipeline**. The synthetic *CNR Finance* "
             "Universe (10 Web Intelligence reports over the `cnfinance` catalog) is built in, so every step works "
             "without a BusinessObjects server.\n\n"
@@ -280,10 +297,13 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False) -> None
     m[3].metric("Findings", len(c["findings"]))
     m[4].metric("Ossie", "valid" if res["ossie_validation"]["ok"] else "errors")
     m[5].metric("Metric views", len(mvr["views"]))
-    tabs = st.tabs(["🔎 Analyze Metadata", "1 · Extract", "2 · Normalize", "3 · Enrich", "4 · Ossie",
-                    "5 · Metric views", "6 · Power BI", "7 · Reconcile"])
+    tabs = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine", "1 · Extract", "2 · Normalize", "3 · Enrich",
+                    "4 · Ossie", "5 · Metric views", "6 · Power BI", "7 · Reconcile"])
     with tabs[0]:
         sapbo_analyze_ui.analyze_tab(sources)
+    with tabs[1]:
+        rule_engine_ui.rule_engine_tab(None, sources, open_rules_model)
+    tabs = [tabs[0], *tabs[2:]]
     with tabs[1]:
         _extract_tab(res)
     with tabs[2]:

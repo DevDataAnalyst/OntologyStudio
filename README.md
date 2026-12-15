@@ -28,7 +28,7 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 - [The three sections: the lifecycle of a semantic model](#the-three-sections-the-lifecycle-of-a-semantic-model)
 - [Source types: Databricks and Non-Databricks](#source-types-databricks-and-non-databricks)
 - [Walkthrough](#walkthrough)
-- [Features](#features): [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets)
+- [Features](#features): [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Rule Engine](#rule-engine-yaml-rules-from-metadata-to-ossie) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets)
 - [SAP BusinessObjects migration workspace](#sap-businessobjects-migration-workspace)
 - [Model lifecycle: versions and deployment](#model-lifecycle-versions-and-deployment)
 - [Architecture](#architecture) and [who runs what](#who-runs-what)
@@ -438,6 +438,17 @@ As in the reference validator, the semantic checks run once the schema errors ar
 
 **Export.** The **Apache Ossie** tab exports any ontology as `0.3.0.dev0`. Join columns become declared fields, many-to-many relationships become their junction dataset plus two relationships, and code meanings go into `ai_context`. Studio-only details (roles, aggregations, rules, provenance, optionally the layout) travel in `nonportable_extensions` under `ONTOLOGY_STUDIO`, so a round trip through Ossie loses nothing. The export is validated before you download it.
 
+#### Rule Engine: YAML rules from metadata to Ossie
+
+The **⚙️ Rule Engine** tab (on the ① landing page, in the studio tabs and in the SAP BO workspace) converts metadata
+into an Ossie model with a YAML rule set you can read and change. Inputs: a SAP BO extract bundle or universe
+documents, the open catalog model, an `information_schema.columns` CSV or a metadata JSON. The rules adapt to the
+input: `auto` variables (table prefixes, key suffixes, audit columns, catalog, dialect) are detected from it, rules
+for elements the input lacks show as *not applicable*, and rules for patterns the set misses are suggested. Switch
+rules on and off, edit one in the rule editor, add suggestions, change the type map, and the validated Ossie preview
+and per-element trace update at once; **Open in Ontology Studio** loads the result. CLI: `python -m modules.rules
+<file> -o out/ --report`. The rule language is in [docs/rules/rule-engine.md](docs/rules/rule-engine.md).
+
 ### 7. Govern and learn: domains, certification, pages, learned snippets
 
 These features follow the ideas in Databricks' Genie ontology (a curated, *modeled* head plus a *learned* tail), built from what a Databricks App can reach: Unity Catalog, system tables and the SQL warehouse.
@@ -520,6 +531,7 @@ pipeline**.
 | Tab | What it does |
 |---|---|
 | 🔎 Analyze Metadata | opens as soon as a bundle or universe documents are loaded, before the pipeline runs: metadata health score, Data Foundation (tables, columns, joins, contexts), Business Layer (classes, objects, measures, filters, LOVs, prompts, hierarchies, security, `@functions`), reports (data providers, query filters, blocks, object usage), calculations, column lineage from Unity Catalog to report, and design checks (loops, chasm/fan traps, duplicates, unused content); CSV/JSON/Markdown downloads. See [docs/sapbo/analyze-metadata.md](docs/sapbo/analyze-metadata.md) |
+| ⚙️ Rule Engine | converts the loaded universe with the YAML rule set instead of the fixed pipeline: view, switch, edit and add rules, see what each did, preview the validated Ossie model. See [docs/rules/rule-engine.md](docs/rules/rule-engine.md) |
 | 1 · Extract | extraction coverage per artifact type and report, the manual comparison checklist (CSV), BO → UC mapping, captured SQL |
 | 2 · Normalize | provenance counts in the client's five classes, findings (unmapped tables, missing cardinalities, theta joins, same-name measures…), metrics, datasets, relationships, report calculations, gap report |
 | 3 · Enrich | LLM proposals for missing descriptions and synonyms (Databricks Apps only) and the review inbox; nothing is exported as a definition until approved |
@@ -884,6 +896,9 @@ python cli.py samples/shop_mysql.sql --dialect mysql --name Shop -o shop.yaml
 
 Value-overlap checks run when the input can be loaded into SQLite. Validation notes and warnings go to stderr.
 
+The rule engine has its own CLI: `python -m modules.rules <metadata file> [-r rules.yaml] [-o out/] [--report]`
+(see [docs/rules/rule-engine.md](docs/rules/rule-engine.md)).
+
 ## Tests
 
 ```bash
@@ -975,6 +990,8 @@ modules/modeling.py             Re-scan drift, new tables, worklist, relationshi
 modules/modeling_ui.py          Re-scan box, Modeling worklist, search and Term card, change log
 modules/ossie/                  Apache Ossie validator, converter and bundled official schemas
 modules/ossie_ui.py             Validation report views
+modules/rules/                  ⚙️ Rule Engine: metadata adapters, YAML rule language and runner, adaptation, default.rules.yaml, CLI
+modules/rule_engine_ui.py       ⚙️ Rule Engine tab
 modules/governance.py           Domains and subdomains, certification, pages, Unity Catalog tags, domain scoping
 modules/snippets.py             Learned snippets from query history / logs, authority score, experts
 modules/review.py               Review queue, promotion of snippets, page drafts
@@ -984,6 +1001,7 @@ modules/powerbi.py              Power BI view: types, column settings, grain, re
 modules/dictionary_ui.py        📘 Data dictionary tab
 tests/test_ossie.py             Ossie checks and round trip (python tests/test_ossie.py)
 tests/test_ossie_form.py        YAML form editor
+tests/test_rules.py             Rule engine: adapters, rule checks, adaptation, suggestions, CLI
 tests/test_governance.py        Domains, snippets, review queue, governance round trip through Ossie
 tests/test_lifecycle.py         Versioned store, deployment plan, source registry, metric view builder
 tests/test_ask.py               Ask engine: Decimal-safe prompts, focus, JSON answers, self-correction

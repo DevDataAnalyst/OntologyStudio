@@ -1,0 +1,248 @@
+# Ontology Studio rule engine: built-in rule set (metadata -> Apache Ossie 0.3.0.dev0).
+# The language is described in docs/rules/rule-engine.md. In short:
+#   for:   table | column | join | object (SAP BO dimension, detail, measure, filter) | model
+#   when:  conditions on the element; all must hold (any: / all: / not: combine them)
+#   then:  what to emit: dataset, field, primary_key, relationship, metric, extension, model, flag, skip, stop
+#   "{{ path | filter(arg) }}" templates read the element and the vars below.
+# Rules run top to bottom; when several rules set the same property, the later one wins.
+rule_engine: 1
+name: Default metadata to Ossie rules
+description: >-
+  Tables become datasets, columns become fields, joins become relationships. SAP BO measures become
+  model metrics, dimensions enrich (or add) fields, predefined filters are kept as an extension. Catalog
+  inputs without business objects get a row count and sums on fact tables.
+
+settings:
+  model_name: "{{ meta.name | snake }}"
+  model_description: "{{ meta.description }}"
+  trace: true            # record in each element which rules made it (RULE_ENGINE extension)
+
+# `auto` is worked out from the loaded metadata each time it changes; replace it with a value to pin it.
+vars:
+  table_prefixes: auto   # name prefixes most tables share (DIM_, FACT_, WH_ ...), stripped from dataset names
+  key_suffixes: auto     # column suffixes used for keys (_ID, _KEY, _CODE ...)
+  audit_columns: auto    # columns repeated on most tables and never joined (load dates, batch ids ...)
+  catalog: auto          # most common catalog in the table sources
+  source_dialect: auto   # SQL dialect of the source (BO connection or catalog)
+
+# Raw source type -> Ossie DataType. Regular expressions, case-insensitive, first match wins.
+type_map:
+  - {match: '^(Integer|Decimal|Float|String|Boolean|Date|Time|DateTime|DateTimeTz)$', datatype: same}
+  - {match: '^(BOOL|BOOLEAN|BIT)$', datatype: Boolean}
+  - {match: '^NUMBER\(\s*1\s*\)$', datatype: Boolean}
+  - {match: '^(TINYINT|SMALLINT|INT|INTEGER|BIGINT|LONG|SHORT|BYTE|INT\d+)\b', datatype: Integer}
+  - {match: '^NUMBER\(\s*\d+\s*\)$|^NUMBER\(\s*\d+\s*,\s*0\s*\)$', datatype: Integer}
+  - {match: '^(NUMBER|NUMERIC|DECIMAL|DEC|MONEY|SMALLMONEY)\b', datatype: Decimal}
+  - {match: '^(FLOAT|DOUBLE|REAL|BINARY_FLOAT|BINARY_DOUBLE)\b', datatype: Float}
+  - {match: '^(VARCHAR2?|NVARCHAR2?|CHAR|NCHAR|STRING|TEXT|CLOB|NCLOB|CHARACTER)\b', datatype: String}
+  - {match: '^DATE$', datatype: Date}
+  - {match: '^(TIMESTAMP_NTZ|DATETIME|DATETIME2|SMALLDATETIME|TIMESTAMP(\(\d+\))?)$', datatype: DateTime}
+  - {match: '^(TIMESTAMP(_LTZ|_TZ)?|TIMESTAMP.*TIME ZONE|DATETIMEOFFSET)', datatype: DateTimeTz}
+  - {match: '^TIME\b', datatype: Time}
+  - {match: '^(BINARY|VARBINARY|BLOB|RAW|ARRAY|MAP|STRUCT|VARIANT|OBJECT|GEOGRAPHY|GEOMETRY)', datatype: Opaque}
+
+rules:
+  # ------------------------------------------------------------------ tables -> datasets
+  - id: dataset-per-table
+    title: Each table becomes a dataset
+    for: table
+    then:
+      dataset:
+        name: "{{ table.name | strip_prefix(vars.table_prefixes) | snake }}"
+        source: "{{ table.source | default(table.qualified) }}"
+        description: "{{ table.description }}"
+
+  - id: skip-work-tables
+    title: Leave out work, temp and backup tables
+    for: table
+    when:
+      name: {matches: '^(TMP|TEMP|BKP|BAK|STG|SYS)_|_(TMP|TEMP|BKP|BAK|OLD)$'}
+    then:
+      skip: true
+
+  - id: flag-unmapped-tables
+    title: Flag SAP BO tables with no Unity Catalog table yet
+    for: table
+    applies_to: [sap_bo]
+    when:
+      mapped: false
+    then:
+      flag: {severity: warning, message: "{{ table.name }} has no Unity Catalog table in mapping.json; its source is a placeholder."}
+
+  # ------------------------------------------------------------------ columns -> fields
+  - id: field-per-column
+    title: Each column becomes a field
+    for: column
+    then:
+      field:
+        name: "{{ column.name | snake }}"
+        expression: "{{ column.source_name }}"
+        datatype: "{{ column.datatype }}"
+        description: "{{ column.description }}"
+
+  - id: primary-key-from-metadata
+    title: Declared primary key columns form the dataset primary key
+    for: column
+    when:
+      pk: true
+    then:
+      primary_key: true
+
+  - id: primary-key-from-naming
+    title: Tables with no declared key use <TABLE>_ID / <TABLE>_KEY
+    for: column
+    when:
+      table.primary_key: {empty: true}
+      name: {matches: '^{{ table.name | strip_prefix(vars.table_prefixes) | singular }}(_ID|_KEY|_CODE)$'}
+    then:
+      primary_key: true
+
+  - id: time-by-type
+    title: Date and timestamp columns are time dimensions
+    for: column
+    when:
+      datatype: {in: [Date, DateTime, DateTimeTz, Time]}
+    then:
+      field: {is_time: true}
+
+  - id: time-by-name
+    title: Year, month, quarter and period columns are time dimensions
+    for: column
+    when:
+      name: {matches: '(^|_)(YEAR|MONTH|QUARTER|PERIOD|FISCAL_YEAR|FISCAL_PERIOD|WEEK)(_|$)'}
+      datatype: {in: [Integer, String, Date]}
+    then:
+      field: {is_time: true}
+
+  - id: skip-audit-columns
+    title: Leave out audit columns repeated on every table
+    for: column
+    when:
+      name: {in: "{{ vars.audit_columns }}"}
+      pk: false
+    then:
+      skip: true
+
+  # ------------------------------------------------------------------ joins -> relationships
+  - id: relationship-per-join
+    title: Each many-to-one join becomes a relationship
+    for: join
+    then:
+      relationship:
+        name: "{{ join.from_dataset }}_to_{{ join.to_dataset }}"
+
+  - id: skip-shortcut-joins
+    title: Leave out SAP BO shortcut joins
+    for: join
+    when:
+      shortcut: true
+    then:
+      skip: true
+
+  # ------------------------------------------------------------------ SAP BO business objects
+  - id: measure-to-metric
+    title: Each SAP BO measure becomes a model metric
+    for: object
+    when:
+      kind: measure
+    then:
+      metric:
+        name: "{{ object.name | snake }}"
+        expression: "{{ object.select | filtered(object.where) | sql }}"
+        description: "{{ object.description }}"
+        datatype: "{{ object.ossie_type }}"
+        synonyms: ["{{ object.name }}"]
+
+  - id: dimension-enriches-field
+    title: A dimension or detail on one column describes that field
+    for: object
+    when:
+      kind: {in: [dimension, attribute]}
+      bare_column: true
+    then:
+      field:
+        mode: enrich
+        description: "{{ object.description }}"
+        synonyms: ["{{ object.name }}"]
+
+  - id: dimension-adds-field
+    title: A dimension with an expression on one table becomes a new field
+    for: object
+    when:
+      kind: {in: [dimension, attribute]}
+      bare_column: false
+      table_count: 1
+    then:
+      field:
+        mode: add
+        name: "{{ object.name | snake }}"
+        expression: "{{ object.select | local_sql }}"
+        description: "{{ object.description }}"
+        datatype: "{{ object.ossie_type }}"
+        synonyms: ["{{ object.name }}"]
+
+  - id: flag-multi-table-dimensions
+    title: Flag dimensions that read several tables
+    for: object
+    when:
+      kind: {in: [dimension, attribute]}
+      table_count: {gt: 1}
+    then:
+      flag: {severity: warning, message: "Dimension '{{ object.name }}' reads {{ object.tables | join(', ') }}; model it by hand."}
+
+  - id: filters-to-extension
+    title: Predefined filters are kept as a model extension
+    for: object
+    when:
+      kind: filter
+    then:
+      extension:
+        key: predefined_filters
+        value: {name: "{{ object.name }}", where: "{{ object.where | sql }}", description: "{{ object.description }}"}
+
+  - id: skip-hidden-objects
+    title: Leave out hidden SAP BO objects
+    enabled: false
+    for: object
+    when:
+      hidden: true
+    then:
+      skip: true
+
+  # ------------------------------------------------------------------ catalog inputs (no business objects)
+  - id: row-count-on-facts
+    title: Fact tables get a row count metric
+    for: table
+    applies_to: [catalog, columns_csv, json]
+    when:
+      role: fact
+    then:
+      metric:
+        scope: dataset
+        name: "{{ table.dataset }}_count"
+        expression: COUNT(1)
+        description: "Number of {{ table.name | words | lower }} rows"
+        datatype: Integer
+
+  - id: sum-numeric-fact-columns
+    title: Numeric non-key columns of fact tables get a SUM metric
+    for: column
+    applies_to: [catalog, columns_csv, json]
+    when:
+      table.role: fact
+      datatype: {in: [Decimal, Float]}
+      is_key: false
+    then:
+      metric:
+        scope: dataset
+        name: "total_{{ column.field }}"
+        expression: "SUM({{ column.field }})"
+        description: "Sum of {{ column.name | words | lower }}"
+
+  # ------------------------------------------------------------------ model
+  - id: model-ai-context
+    title: Tell AI tools where the model came from
+    for: model
+    then:
+      model:
+        instructions: "Generated by the Ontology Studio rule engine from {{ meta.source_label }} '{{ meta.name }}'."

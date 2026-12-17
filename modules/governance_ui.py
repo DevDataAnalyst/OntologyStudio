@@ -138,10 +138,13 @@ def home_tab(onto: dict, runner: dict, uc_runner, on_databricks: bool):
                     disabled=["metric", "sql", "base", "provenance"],
                     column_config={"status": st.column_config.SelectboxColumn(options=gv.STATUSES)})
                 if st.button("Apply metric governance", key=f"apply_m_{dsel}"):
-                    for r in ed_df.itertuples(index=False):
-                        gv.certify(onto, "metric", r.metric, r.status, owner=r.owner or None,
-                                   by=current_user(), domains=_split(r.domains))
-                    _commit(onto, "Metric governance updated")
+                    try:
+                        for r in ed_df.itertuples(index=False):
+                            gv.certify(onto, "metric", r.metric, r.status, owner=r.owner or None,
+                                       by=current_user(), domains=_split(r.domains))
+                        _commit(onto, "Metric governance updated")
+                    except PermissionError as e:
+                        st.error(str(e))
                 st.caption("One certified definition per KPI: Ask prefers ✅ certified metrics and never sees ⛔ "
                            "deprecated ones. Deploy them as Unity Catalog metric views from the Metric views tab.")
             else:
@@ -194,11 +197,14 @@ def home_tab(onto: dict, runner: dict, uc_runner, on_databricks: bool):
                                column_config={"domains": st.column_config.TextColumn(help="Comma separated"),
                                               "status": st.column_config.SelectboxColumn(options=gv.STATUSES)})
         if st.button("Apply", key="assign_apply", type="primary"):
-            for r in ed_df.itertuples(index=False):
-                gv.certify(onto, "class", r[0], r.status, owner=r.owner or None, by=current_user(),
-                           domains=_split(r.domains))
-            gv.inherit_metric_domains(onto)
-            _commit(onto, "Tables updated")
+            try:
+                for r in ed_df.itertuples(index=False):
+                    gv.certify(onto, "class", r[0], r.status, owner=r.owner or None, by=current_user(),
+                               domains=_split(r.domains))
+                gv.inherit_metric_domains(onto)
+                _commit(onto, "Tables updated")
+            except PermissionError as e:
+                st.error(str(e))
 
     with st.expander("Unity Catalog tags"):
         stmts = gv.uc_tag_statements(onto)
@@ -271,7 +277,7 @@ def _pages(onto):
                                  synonyms=_split(syn), by=current_user())
             ss.open_page = pid
             _commit(onto, f"Saved page {title}")
-        except ValueError as e:
+        except (ValueError, PermissionError) as e:
             st.error(str(e))
     if delete:
         gv.delete_page(onto, cur["id"])
@@ -333,6 +339,11 @@ def _snippets(onto, runner, uc_runner, on_databricks):
             if not mined and dialect != "databricks":
                 mined = sn.mine(recs, onto, dialect="databricks")
             res = sn.merge_into(onto, mined, ingest=ingest)
+            from .unity import manager as umg            # Ontology Manager > Sources keeps the run
+            umg.record_run(onto, "uc_query_history" if ingest == "query_history" else "query_log",
+                           "system.query.history" if ingest == "query_history" else ingest.replace("file:", ""),
+                           processed=len(recs), skipped=max(0, len(recs) - len(mined)) if not mined else 0,
+                           notes=f"{res['added']} new, {res['updated']} updated snippets", by=current_user())
             _commit(onto, f"{len(recs)} queries → {res['added']} new, {res['updated']} updated snippets")
         trusted = st.text_input("Trusted authors (comma separated, +0.3 author authority)",
                                 _csv(list((onto.get("trusted_authors") or {}).keys())), key="trusted")
@@ -483,21 +494,30 @@ def _review_actions(onto, it):
         metrics = [d["where"].split(" ", 1)[1] for d in it["definitions"] if d["where"].startswith("metric ")]
         for i, mname in enumerate(metrics[:2]):
             if cols[1 + i].button(f"✅ Certify {mname}", key=f"cm_{k}_{mname}"):
-                gv.certify(onto, "metric", mname, "certified", by=current_user())
-                for other in metrics:
-                    if other != mname:
-                        gv.certify(onto, "metric", other, "deprecated")
-                _commit(onto, f"Certified {mname}; deprecated the other definition(s)")
+                try:
+                    gv.certify(onto, "metric", mname, "certified", by=current_user())
+                    for other in metrics:
+                        if other != mname:
+                            gv.certify(onto, "metric", other, "deprecated", by=current_user())
+                    _commit(onto, f"Certified {mname}; deprecated the other definition(s)")
+                except PermissionError as e:
+                    st.error(str(e))
     elif it["type"] == "uncertified":
         a = gv.find_asset(onto, it["kind"], it["key"]) or {}
         owner = cols[0].text_input("Owner", a.get("owner") or current_user(), key=f"ow_{k}",
                                    label_visibility="collapsed")
         if cols[1].button("✅ Certify", key=f"ct_{k}", type="primary"):
-            gv.certify(onto, it["kind"], it["key"], "certified", owner=owner, by=current_user())
-            _commit(onto, f"Certified {it['kind']} {it['key']}")
+            try:
+                gv.certify(onto, it["kind"], it["key"], "certified", owner=owner, by=current_user())
+                _commit(onto, f"Certified {it['kind']} {it['key']}")
+            except PermissionError as e:
+                st.error(str(e))
         if cols[2].button("⛔ Deprecate", key=f"dep_{k}"):
-            gv.certify(onto, it["kind"], it["key"], "deprecated", owner=owner)
-            _commit(onto, f"Deprecated {it['kind']} {it['key']}")
+            try:
+                gv.certify(onto, it["kind"], it["key"], "deprecated", owner=owner, by=current_user())
+                _commit(onto, f"Deprecated {it['kind']} {it['key']}")
+            except PermissionError as e:
+                st.error(str(e))
         if it["kind"] == "metric":
             st.code(a.get("sql") or "", language="sql")
         elif it["kind"] == "page":
@@ -719,6 +739,11 @@ def ask_tab(onto: dict, runner: dict, uc_runner, on_databricks: bool):
             t["attempts"] = [{k: v for k, v in x.items()} for x in a.get("attempts", [])]
             if t.get("sql"):
                 t["assets"]["sql_classes"] = tm.sql_classes(t["sql"], onto, dialect)
+            if mode == "ontology":                       # OntoRank: what was retrieved and what the answer cited
+                from .unity import knowledge as ukn
+                ranked = ukn.search(scoped, q, limit=12)
+                t["assets"]["retrieved"] = [r["ref"] for r in ranked]
+                t["assets"]["cited"] = ukn.cite(scoped, q, t.get("sql"), ranked) if t.get("sql") else []
             if execute is None and t["status"] == "ok":
                 t["rows"] = None
             t["cost_usd"] = tm.price(t, ss.get("price_in", tm.DEFAULT_PRICE_IN),

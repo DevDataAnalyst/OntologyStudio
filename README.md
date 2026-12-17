@@ -29,6 +29,7 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 - [Source types: Databricks and Non-Databricks](#source-types-databricks-and-non-databricks)
 - [Walkthrough](#walkthrough)
 - [Features](#features): [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Rule Engine](#rule-engine-yaml-rules-from-metadata-to-ossie) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets)
+- [Unity Ontology features: 🧭 Ontology Manager, OntoRank, MCP server, RDF / OWL / OKF](#unity-ontology-features-ontology-manager-ontorank-mcp-server) · [deploy plan](docs/unity/deploy-plan.md)
 - [SAP BusinessObjects migration workspace](#sap-businessobjects-migration-workspace)
 - [Model lifecycle: versions and deployment](#model-lifecycle-versions-and-deployment)
 - [Architecture](#architecture) and [who runs what](#who-runs-what)
@@ -519,6 +520,24 @@ The **📘 Data dictionary** tab shows each data object the way a Power BI devel
 ---
 
 ---
+
+## Unity Ontology features: Ontology Manager, OntoRank, MCP server
+
+Modelled on Databricks [Unity Ontology](https://www.databricks.com/blog/introducing-unity-ontology-open-governed-context-layer-enterprise-ai)
+(December 2026). The **🧭 Ontology Manager** tab puts governed knowledge (pages, metrics, certified tables, rules,
+actions) and learned knowledge (query and document snippets) in one index ranked by **OntoRank**, with a domain view,
+health metrics, insights, source management, delegated stewardship, agent-assisted authoring, a registry of business
+actions, drift benchmarks, RDF / OWL / JSON-LD / OKF 0.3 / glossary / ontology-as-code import and export, and push / pull
+of Pages with the Databricks Pages API. Ask now records what it retrieved and what the answer cited.
+
+A second app, **`mcp-ontology-studio`** (`mcp_server/`), serves the ontology to any MCP agent with
+`ontology_search`, `ontology_get_asset_info`, `ontology_list_domains`, `ontology_list_actions`,
+`ontology_create_page` and `ontology_submit_feedback`. Results are filtered to what the caller can read; agents can only
+draft pages and send feedback, which stewards review.
+
+- Feature-by-feature map: [docs/unity/README.md](docs/unity/README.md)
+- Deployment plan for both apps on Databricks Apps: [docs/unity/deploy-plan.md](docs/unity/deploy-plan.md)
+- CLI: `python -m modules.unity export | validate | apply | okf | rdf | push-pages`
 
 ## SAP BusinessObjects migration workspace
 

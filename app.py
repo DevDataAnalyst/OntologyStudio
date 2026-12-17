@@ -41,6 +41,7 @@ from modules import lifecycle_ui as lc, semantics, store, theme
 from modules import sources as src
 from modules import sapbo_ui
 from modules import rule_engine_ui
+from modules import unity_ui
 from modules import metric_views as mv
 from modules import mv_builder_ui as mvb
 from modules import workbench_ui as wb
@@ -626,11 +627,11 @@ wb.readiness_line(onto, ss.get("runner", {}))
 for w in onto.get("warnings", [])[:8]:
     st.warning(w)
 
-(tab_net, tab_lin, tab_home, tab_dict, tab_form, tab_yaml, tab_ossie, tab_rules, tab_ver, tab_mv, tab_sem, tab_know,
- tab_review, tab_tables, tab_ask, tab_mon) = st.tabs(
-    ["🕸️ Network", "🧬 Lineage", "🏠 Domains", "📘 Data dictionary", "✏️ YAML form editor", "🧾 Ontology YAML",
-     "🧩 Apache Ossie", "⚙️ Rule Engine", "🕘 Versions", "📐 Metric views", "🧠 Semantic layer", "📚 Knowledge",
-     "✅ Review queue", "🗂️ Tables", "💬 Ask (Text-to-SQL)", "📈 Monitor"])
+(tab_net, tab_lin, tab_home, tab_mgr, tab_dict, tab_form, tab_yaml, tab_ossie, tab_rules, tab_ver, tab_mv, tab_sem,
+ tab_know, tab_review, tab_tables, tab_ask, tab_mon) = st.tabs(
+    ["🕸️ Network", "🧬 Lineage", "🏠 Domains", "🧭 Ontology Manager", "📘 Data dictionary", "✏️ YAML form editor",
+     "🧾 Ontology YAML", "🧩 Apache Ossie", "⚙️ Rule Engine", "🕘 Versions", "📐 Metric views", "🧠 Semantic layer",
+     "📚 Knowledge", "✅ Review queue", "🗂️ Tables", "💬 Ask (Text-to-SQL)", "📈 Monitor"])
 
 # =========================================================================== #
 # Rule engine (YAML rules: metadata -> Apache Ossie)
@@ -702,14 +703,25 @@ with tab_net:
                         new_name != cid or desc.strip() != (c.get("description") or "").strip())
                     if redo:                           # a certified definition that changed needs a new review
                         cstatus = "draft"
+                    try:                               # stewardship: check before anything changes
+                        if cstatus != cert.get("status", "draft"):
+                            gv.check_publish(onto, gui.current_user(), [d for d in doms.split(",") if d.strip()]
+                                             or c.get("domains") or [], cstatus, cert.get("status", "draft"))
+                    except PermissionError as e:
+                        st.error(str(e))
+                        st.stop()
                     ed.update_class(onto, cid, role=role, description=desc,
                                     synonyms=syn.split(",") if syn else [])
                     if cnote.strip():
                         c["review_note"] = cnote.strip()
                     else:
                         c.pop("review_note", None)
-                    gv.certify(onto, "class", cid, cstatus, owner=cowner or None, by=gui.current_user(),
-                               domains=[d for d in doms.split(",") if d.strip()])
+                    try:
+                        gv.certify(onto, "class", cid, cstatus, owner=cowner or None, by=gui.current_user(),
+                                   domains=[d for d in doms.split(",") if d.strip()])
+                    except PermissionError as e:
+                        st.error(str(e))
+                        st.stop()
                     if new_name != cid:
                         try:
                             new = ed.rename_class(onto, cid, new_name)
@@ -1128,6 +1140,8 @@ with tab_lin:
     lineage_tab(onto, uc_runner, ON_DATABRICKS)
 with tab_home:
     gui.home_tab(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS)
+with tab_mgr:
+    unity_ui.manager_tab(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, user_token())
 with tab_dict:
     dictionary_tab(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS)
 with tab_know:

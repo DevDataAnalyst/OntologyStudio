@@ -390,3 +390,37 @@ def kind_of_text(text: str) -> str:
     if isinstance(d, dict) and "classes" in d and "object_properties" in d:
         return ONTOLOGY
     return OSSIE
+
+
+# --------------------------------------------------------------------------- #
+# Agent inbox: what agents contribute over MCP (draft pages, feedback, audit)
+# --------------------------------------------------------------------------- #
+#   <ONTOLOGY_STORE>/<model>/agent_inbox/<UTC stamp>-<id>.json    one file per contribution
+# One file per record keeps concurrent writers from overwriting each other (Volumes have no append).
+def inbox_dir(model: str) -> str:
+    return f"{model_dir(model)}/agent_inbox"
+
+
+def inbox_write(model: str, record: dict, token: str | None = None) -> str:
+    path = f"{inbox_dir(model)}/{stamp()}-{record.get('id') or 'x'}.json"
+    return write_text(path, json.dumps(record, default=str), token)
+
+
+def inbox_read(model: str, token: str | None, limit: int = 5000) -> list[dict]:
+    """Every contribution in the model's inbox, oldest first (unreadable files are skipped)."""
+    folder = inbox_dir(model)
+
+    def go(b):
+        out = []
+        for p, is_dir in sorted(b.listdir(folder))[-limit:]:
+            if is_dir or not p.endswith(".json"):
+                continue
+            try:
+                out.append(json.loads(b.read(p).decode("utf-8")))
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+    try:
+        return _try(token, go, "read the agent inbox", folder)
+    except RuntimeError:
+        return []

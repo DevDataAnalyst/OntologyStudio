@@ -21,3 +21,4 @@ Thumbs.db
 
 # Svelvet diagram build (frontend/svelvet_graph builds into components/ontology_graph_svelvet)
 node_modules/
+dist/

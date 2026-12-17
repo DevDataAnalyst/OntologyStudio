@@ -653,7 +653,14 @@ with tab_net:
     with left:
         evt = network(onto, height=660, dark=theme.is_dark(), message=ss.graph_msg, selected=ss.selection,
                       key=f"graph_{ss.graph_key}", engine=st.query_params.get("diagram"))
-        if diagram_engine(st.query_params.get("diagram")) == "svelvet":
+        _eng = diagram_engine(st.query_params.get("diagram"))
+        if _eng == "unity":
+            st.caption("Concepts (yellow), their source tables (lavender) and metrics (rose) as in the Unity Ontology "
+                       "graph view · tick types on and off in the checklist · **Filter** highlights matches · drag to "
+                       "arrange · scroll to zoom · **＋ Connect**: drag from the concept holding the key to the concept "
+                       "it points to · click a relationship to **Repoint** or **Delete** it · dashed orange = "
+                       "suggestion (Accept/Reject) · dotted green = lineage · hover for details.")
+        elif _eng == "svelvet":
             st.caption("Drag to arrange · scroll to zoom · **＋ Connect**: click the class holding the key, then "
                        "the class it points to · select a relationship to **Repoint** or **Delete** · crow's feet "
                        "mark the many side · dashed orange = suggestion (Accept/Reject) · dotted green = lineage · "

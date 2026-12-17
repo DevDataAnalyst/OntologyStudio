@@ -93,7 +93,7 @@ env:
   - name: ONTOLOGY_STORE
     value: "/Volumes/main/ontology/store"   # the volume from step 3; empty turns versioning off
   - name: NETWORK_DIAGRAM
-    value: "svelvet"                  # or "d3" (the older diagram)
+    value: "unity"                    # or "svelvet" / "d3" (the earlier diagrams)
   - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE
     value: "500"
   - name: TELEMETRY_TABLE

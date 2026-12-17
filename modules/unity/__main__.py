@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         if errs:
             print("\n".join(f"ERROR {e}" for e in errs))
             return 1
-        n = ix.import_bundle(onto, files)
+        n = ix.import_bundle(onto, files, trusted=True)
         from ..ossie import dump_yaml, from_ontology
         doc, _ = from_ontology(onto)
         pathlib.Path(a.output).write_text(dump_yaml(doc), encoding="utf-8")

@@ -434,6 +434,11 @@ def set_stewards(onto: dict, domain: str, people: list[str]) -> None:
         onto["stewards"].pop(domain)
 
 
+def can_manage_stewardship(onto: dict, user: str | None) -> bool:
+    """Who may change stewards, curators or enforcement: anyone until enforced, then curators only."""
+    return not onto.get("stewardship_enforced") or bool(user and user in (onto.get("curators") or []))
+
+
 def can_publish(onto: dict, user: str | None, domains: list[str] | None) -> bool:
     """Who may publish / certify knowledge in these domains. Open until stewardship is enforced."""
     if not onto.get("stewardship_enforced"):

@@ -103,12 +103,14 @@ def pull_pages(onto: dict, remote: list[dict], by: str = "") -> dict:
         cur = next((p for p in onto.get("pages", []) if p.get("databricks_name") == name), None) or \
             next((p for p in onto.get("pages", []) if p.get("title", "").lower() == str(r.get("display_name", "")).lower()), None)
         dom = rev.get(r.get("domain") or "")
-        pid = gv.upsert_page(onto, r.get("display_name") or name or "Untitled", r.get("body") or "",
+        pid = gv.upsert_page_or_draft(onto, r.get("display_name") or name or "Untitled", r.get("body") or "",
                              domains=[dom] if dom else (cur or {}).get("domains") or [],
                              owner=(r.get("owner_ids") or [by])[0] if r.get("owner_ids") else (cur or {}).get("owner") or by,
                              status="certified" if r.get("state") == "PUBLISHED" else "draft",
                              provenance="databricks", page_id=cur["id"] if cur else None,
                              synonyms=r.get("synonyms") or [], by=by)
+        if pid is None:                          # a certified page here that this user may not change
+            continue
         page = next(p for p in onto["pages"] if p["id"] == pid)
         page["databricks_name"] = name
         if r.get("description"):

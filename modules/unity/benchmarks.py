@@ -64,12 +64,16 @@ def _norm(v):
 
 
 def same_result(a, b) -> bool:
-    """Two result frames match when their rows match as multisets of values, ignoring column names,
-    column order (by sorting each row's values) and row order."""
-    if a is None or b is None:
+    """Two result frames match when they hold the same rows (in any order). Columns are aligned by name when
+    both frames use the same names (in any order, case ignored), otherwise by position; values stay tied to
+    their column, so swapping two columns' values is a mismatch."""
+    if a is None or b is None or a.shape != b.shape:
         return False
-    ra = sorted(tuple(sorted(map(str, (_norm(x) for x in row)))) for row in a.itertuples(index=False))
-    rb = sorted(tuple(sorted(map(str, (_norm(x) for x in row)))) for row in b.itertuples(index=False))
+    na, nb = [str(c).lower() for c in a.columns], [str(c).lower() for c in b.columns]
+    if len(set(na)) == len(na) and sorted(na) == sorted(nb):
+        b = b.iloc[:, [nb.index(c) for c in na]]
+    ra = sorted(tuple(str(_norm(x)) for x in row) for row in a.itertuples(index=False))
+    rb = sorted(tuple(str(_norm(x)) for x in row) for row in b.itertuples(index=False))
     return ra == rb
 
 

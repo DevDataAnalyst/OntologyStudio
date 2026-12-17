@@ -87,9 +87,8 @@ class AccessChecker:
             try:
                 w.tables.get(fqn)
                 ok = True
-            except Exception as e:  # noqa: BLE001
-                txt = str(e).upper()
-                ok = not any(x in txt for x in ("PERMISSION", "FORBIDDEN", "403", "NOT_FOUND", "DOES NOT EXIST"))
+            except Exception:  # noqa: BLE001 — fail closed: anything but a successful lookup hides the item
+                ok = False
             self._cache[(key, fqn)] = (ok, time.time())
             return ok
         return can_read
@@ -127,7 +126,11 @@ def build(loader: Callable[[], dict], sink: Callable[[dict], None], read_only: b
 
     def who(ctx):
         user, agent, token = caller(ctx)
-        return user, agent, (access.for_token(token) if check_access else None)
+        if not check_access:
+            return user, agent, None
+        if not token:                     # access cannot be verified: hide everything built on a table
+            return user, agent, (lambda fqn: False)
+        return user, agent, access.for_token(token)
 
     @mcp.tool()
     def ontology_search(query: str, ctx: Context, domain: str | None = None, limit: int = 8,

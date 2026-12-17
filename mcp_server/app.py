@@ -41,10 +41,9 @@ def load() -> dict:
 
 
 def sink(record: dict) -> None:
-    try:
-        store.inbox_write(MODEL, record, None)       # as the app's service principal
-    except Exception as e:  # noqa: BLE001
-        logging.getLogger("ontology-mcp").warning("Could not write to the agent inbox: %s", e)
+    """Write a contribution to the agent inbox (as the app's service principal). Failures propagate, so a
+    draft or feedback that was not saved is reported to the agent as an error."""
+    store.inbox_write(MODEL, record, None)
 
 
 def flag(name: str, default: str = "false") -> bool:

@@ -47,9 +47,13 @@ class OntologyService:
 
     def _audit(self, tool: str, user: str | None, agent: str | None, args: dict, returned: list[str],
                denied: list[str] | None = None, ok: bool = True) -> None:
-        self.sink({"type": "audit", "id": uuid.uuid4().hex[:12], "at": _now(), "tool": tool, "user": user,
-                   "agent": agent, "args": {k: v for k, v in args.items() if v not in (None, "", [])},
-                   "returned": returned[:50], "denied": (denied or [])[:50], "ok": ok})
+        try:                                   # a lost audit record must not fail a read
+            self.sink({"type": "audit", "id": uuid.uuid4().hex[:12], "at": _now(), "tool": tool, "user": user,
+                       "agent": agent, "args": {k: v for k, v in args.items() if v not in (None, "", [])},
+                       "returned": returned[:50], "denied": (denied or [])[:50], "ok": ok})
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.getLogger("ontology-mcp").warning("Audit record not written: %s", e)
 
     # ------------------------------------------------------------------ tools
     def search(self, query: str, domain: str | None = None, limit: int = 8, kinds: list[str] | None = None,
@@ -142,7 +146,10 @@ class OntologyService:
                "title": title, "body": body[:50000], "domains": [domain] if domain else [],
                "synonyms": [s for s in (synonyms or [])[:50] if isinstance(s, str)], "description": description,
                "links": [x for x in links or [] if isinstance(x, str)][:50]}
-        self.sink(rec)
+        try:
+            self.sink(rec)
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"The draft was NOT saved: {str(e)[:300]}"}
         self._audit("ontology_create_page", user, agent, {"title": title, "domain": domain}, [f"draft:{rec['id']}"])
         stewards = mg.stewards_of(self.onto, domain) if domain else []
         return {"draft_id": rec["id"], "state": "DRAFT",
@@ -161,7 +168,10 @@ class OntologyService:
         rec = {"type": "feedback", "id": uuid.uuid4().hex[:12], "at": _now(), "agent": agent or "mcp", "user": user,
                "question": question, "used": [r for r in used if r in known], "useful": bool(useful),
                "note": (note or "")[:1000] or None, "search_id": search_id, "domain": domain}
-        self.sink(rec)
+        try:
+            self.sink(rec)
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"The feedback was NOT recorded: {str(e)[:300]}"}
         self._audit("ontology_submit_feedback", user, agent, {"used": used, "useful": useful}, rec["used"])
         return {"recorded": len(rec["used"]), **({"ignored_unknown_refs": unknown} if unknown else {})}
 

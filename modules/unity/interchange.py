@@ -232,9 +232,9 @@ def import_rdf(onto: dict, text: str, fmt: str | None = None, by: str = "") -> d
             c["synonyms"] = list(dict.fromkeys((c.get("synonyms") or []) + alts(u)))
             n["classes_updated"] += 1
         elif comment or alts(u):
-            gv.upsert_page(onto, name, f"# {name}\n\n{comment or ''}\n\n_Imported OWL class (no table yet)._",
-                           owner=by, provenance="import:owl", synonyms=alts(u))
-            n["pages"] += 1
+            if gv.upsert_page_or_draft(onto, name, f"# {name}\n\n{comment or ''}\n\n_Imported OWL class (no table yet)._",
+                                       owner=by, provenance="import:owl", synonyms=alts(u), by=by):
+                n["pages"] += 1
     for u in set(g.subjects(RDF.type, SKOS.Concept)) - dom_nodes:
         d = g.value(u, SKOS.definition)
         if d is None:
@@ -243,9 +243,10 @@ def import_rdf(onto: dict, text: str, fmt: str | None = None, by: str = "") -> d
         st = str(g.value(u, URIRef(OS_NS + "status")) or "draft")
         doms = [label(x) for x in g.objects(u, URIRef(OS_NS + "domain"))]
         existing = next((p for p in onto["pages"] if p.get("title", "").lower() == title.lower()), None)
-        gv.upsert_page(onto, title, str(d), domains=doms, owner=by, status=st if st in gv.STATUSES else "draft",
-                       provenance="import:rdf", synonyms=alts(u), page_id=existing["id"] if existing else None)
-        n["pages"] += 1
+        if gv.upsert_page_or_draft(onto, title, str(d), domains=doms, owner=by,
+                                   status=st if st in gv.STATUSES else "draft", provenance="import:rdf",
+                                   synonyms=alts(u), page_id=existing["id"] if existing else None, by=by):
+            n["pages"] += 1
     return n
 
 
@@ -394,15 +395,21 @@ def import_okf(onto: dict, files: dict[str, str], by: str = "") -> dict:
             key = re.sub(r"\W+", "_", title.strip()).strip("_").lower()
             mm = next((x for x in onto["metrics"] if x["name"] == key), None)
             if mm is not None:
+                if status != "draft" and not _may_publish(onto, by, tags):
+                    status = "draft"                     # stewardship: the importer may not certify here
                 mm.update({"domains": tags, "status": status, "owner": owner or None, "provenance": "import:okf"})
             n["metrics"] += 1
         else:
             extra = {k: v for k, v in meta.items() if k not in known}
             existing = next((p for p in onto["pages"] if p.get("title", "").lower() == title.lower()), None)
-            pid = gv.upsert_page(onto, title, body, domains=tags, owner=owner, status=status,
-                                 provenance=f"import:okf:{typ}", synonyms=syn,
-                                 links=[x for x in meta.get("links") or [] if isinstance(x, str)],
-                                 page_id=existing["id"] if existing else None)
+            pid = gv.upsert_page_or_draft(onto, title, body, domains=tags, owner=owner, status=status,
+                                          provenance=f"import:okf:{typ}", synonyms=syn,
+                                          links=[x for x in meta.get("links") or [] if isinstance(x, str)],
+                                          page_id=existing["id"] if existing else None, by=by)
+            if pid is None:
+                n.setdefault("skipped", 0)
+                n["skipped"] += 1
+                continue
             page = next(p for p in onto["pages"] if p["id"] == pid)
             if meta.get("description"):
                 page["description"] = meta["description"]
@@ -461,12 +468,15 @@ def import_glossary(onto: dict, text: str, by: str = "", status: str = "draft") 
         st = (r.get(stc) or "").strip().lower() if stc else ""
         st = {"published": "certified", "approved": "certified"}.get(st, st)
         existing = next((p for p in onto["pages"] if p.get("title", "").lower() == term.lower()), None)
-        gv.upsert_page(onto, term, f"# {term}\n\n{definition}",
+        pid = gv.upsert_page_or_draft(onto, term, f"# {term}\n\n{definition}",
                        domains=[x.strip() for x in re.split(r"[;,|]", r.get(dc) or "") if x.strip()] if dc else [],
                        owner=(r.get(oc) or "").strip() if oc else by,
                        status=st if st in gv.STATUSES else status, provenance="import:glossary",
                        synonyms=[x.strip() for x in re.split(r"[;,|]", r.get(sc) or "") if x.strip()] if sc else [],
                        page_id=existing["id"] if existing else None, by=by)
+        if pid is None:
+            skipped += 1
+            continue
         n += 1
     return {"pages": n, "skipped": skipped}
 
@@ -497,8 +507,16 @@ def export_bundle(onto: dict) -> dict[str, str]:
     return files
 
 
-def import_bundle(onto: dict, files: dict[str, str], by: str = "") -> dict:
-    """Apply an ontology-as-code bundle (the reverse of export_bundle). Pages are matched by id."""
+def _may_publish(onto: dict, by: str | None, domains: list[str] | None) -> bool:
+    from .manager import can_publish
+    return can_publish(onto, by, domains)
+
+
+def import_bundle(onto: dict, files: dict[str, str], by: str = "", trusted: bool = False) -> dict:
+    """Apply an ontology-as-code bundle (the reverse of export_bundle). Pages are matched by id.
+    trusted=True is for a reviewed deployment pipeline (the CLI `apply`): stewardship checks are skipped
+    because the pull request review is the approval. Otherwise, when stewardship is enforced, statuses the
+    importer may not set are left as they are (pages fall back to draft)."""
     from .. import governance as gv
     ensure(onto)
     n = {"domains": 0, "pages": 0, "actions": 0, "stewards": 0, "questions": 0, "assignments": 0}
@@ -508,15 +526,19 @@ def import_bundle(onto: dict, files: dict[str, str], by: str = "") -> dict:
         if d.get("name"):
             gv.upsert_domain(onto, d["name"], d.get("parent"), d.get("description") or "", d.get("owner") or "")
             n["domains"] += 1
-    if "curators" in doms:
-        onto["curators"] = list(doms.get("curators") or [])
-    if "stewardship_enforced" in doms:
-        onto["stewardship_enforced"] = bool(doms["stewardship_enforced"])
-    st = y("stewards.yaml").get("stewards") or {}
-    if st:
-        onto["stewards"] = {k: list(v or []) for k, v in st.items()}
-        n["stewards"] = len(st)
+    from .manager import can_manage_stewardship
+    if trusted or can_manage_stewardship(onto, by):    # who governs is itself governed
+        if "curators" in doms:
+            onto["curators"] = list(doms.get("curators") or [])
+        if "stewardship_enforced" in doms:
+            onto["stewardship_enforced"] = bool(doms["stewardship_enforced"])
+        st = y("stewards.yaml").get("stewards") or {}
+        if st:
+            onto["stewards"] = {k: list(v or []) for k, v in st.items()}
+            n["stewards"] = len(st)
     acts = y("actions.yaml").get("actions")
+    if acts is not None and not trusted and onto.get("stewardship_enforced") and not can_manage_stewardship(onto, by):
+        acts = None                                    # actions are curated knowledge too
     if acts is not None:
         onto["actions"] = list(acts)
         n["actions"] = len(acts)
@@ -528,12 +550,14 @@ def import_bundle(onto: dict, files: dict[str, str], by: str = "") -> dict:
     for cid, a in (asg.get("classes") or {}).items():
         if cid in onto.get("classes", {}):
             gv.set_class_domains(onto, cid, a.get("domains") or [])
-            if a.get("certification"):
+            if a.get("certification") and (trusted or _may_publish(onto, by, a.get("domains") or [])):
                 onto["classes"][cid]["certification"] = a["certification"]
             n["assignments"] += 1
     for name, a in (asg.get("metrics") or {}).items():
         m = next((x for x in onto.get("metrics", []) if x["name"] == name), None)
         if m is not None:
+            if not trusted and not _may_publish(onto, by, a.get("domains") or m.get("domains") or []):
+                a = {k: v for k, v in a.items() if k != "status"}
             m.update(a)
             n["assignments"] += 1
     for path, text in files.items():
@@ -541,11 +565,17 @@ def import_bundle(onto: dict, files: dict[str, str], by: str = "") -> dict:
             meta, body = _parse_md(text)
             pid = path[len("pages/"):-3]
             exists = any(p["id"] == pid for p in onto["pages"])
-            new_id = gv.upsert_page(onto, meta.get("title") or pid, body.lstrip("\n"), domains=meta.get("domains") or [],
-                                    owner=meta.get("owner") or "", status=meta.get("status") or "draft",
-                                    links=meta.get("links") or [], provenance=meta.get("provenance") or "code",
-                                    page_id=pid if exists else None, synonyms=meta.get("synonyms") or [],
-                                    by=meta.get("certified_by") or by)
+            kw = dict(domains=meta.get("domains") or [], owner=meta.get("owner") or "",
+                      status=meta.get("status") or "draft", links=meta.get("links") or [],
+                      provenance=meta.get("provenance") or "code", page_id=pid if exists else None,
+                      synonyms=meta.get("synonyms") or [])
+            if trusted:                               # reviewed pipeline: keep the certifier the file records
+                new_id = gv.upsert_page(onto, meta.get("title") or pid, body.lstrip("\n"), **kw,
+                                        by=meta.get("certified_by") or by, enforce=False)
+            else:                                     # the importer is checked, never the file's claim
+                new_id = gv.upsert_page_or_draft(onto, meta.get("title") or pid, body.lstrip("\n"), **kw, by=by)
+            if new_id is None:
+                continue
             if not exists and new_id != pid:         # keep the file's id so later imports update it
                 page = next(p for p in onto["pages"] if p["id"] == new_id)
                 if not any(p["id"] == pid for p in onto["pages"]):
@@ -561,7 +591,7 @@ def validate_bundle(onto: dict, files: dict[str, str] | None = None) -> list[str
     if files is not None:
         import copy
         probe = copy.deepcopy(onto)
-        import_bundle(probe, files)
+        import_bundle(probe, files, trusted=True)
     errs = []
     names = set(gv.domain_names(probe))
     for d in probe.get("domains", []):

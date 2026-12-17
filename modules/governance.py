@@ -294,13 +294,33 @@ def find_asset(onto: dict, kind: str, key: str) -> dict | None:
     return next((x for x in onto.get(coll, []) if x.get(field) == key), None)
 
 
+def check_publish(onto: dict, by: str | None, domains: list[str] | None, status: str, old_status: str | None) -> None:
+    """When stewardship is enforced (Ontology Manager), only the domain's stewards or a curator may certify or
+    deprecate knowledge, or edit knowledge that is already certified. Raises PermissionError otherwise."""
+    if not onto.get("stewardship_enforced"):
+        return
+    if status == old_status and status != "certified":
+        return
+    if status == "draft" and old_status in (None, "draft"):
+        return
+    from .unity.manager import can_publish
+    if not can_publish(onto, by, domains):
+        where = ", ".join(domains or []) or "assets without a domain"
+        raise PermissionError(f"Only the stewards of {where} or a curator can certify, deprecate or change "
+                              f"certified knowledge there ({by or 'unknown user'} cannot).")
+
+
 def certify(onto: dict, kind: str, key: str, status: str, owner: str | None = None,
-            by: str | None = None, domains: list[str] | None = None) -> None:
+            by: str | None = None, domains: list[str] | None = None, enforce: bool = True) -> None:
     if status not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
     a = find_asset(onto, kind, key)
     if a is None:
         raise KeyError(f"{kind} '{key}' not found")
+    if enforce:
+        old = status_of(onto, kind, key)
+        if status != old:                       # editing other fields of a row whose status stays is not a publish
+            check_publish(onto, by, domains if domains is not None else a.get("domains") or [], status, old)
     stamp = {"status": status, "owner": owner or None,
              "certified_by": by if status == "certified" else None,
              "certified_at": now() if status == "certified" else None}
@@ -356,7 +376,8 @@ def _page_id(title: str, taken: set[str]) -> str:
 
 def upsert_page(onto: dict, title: str, body: str, domains: list[str] | None = None, owner: str = "",
                 status: str = "draft", links: list[str] | None = None, provenance: str = "manual",
-                page_id: str | None = None, synonyms: list[str] | None = None, by: str | None = None) -> str:
+                page_id: str | None = None, synonyms: list[str] | None = None, by: str | None = None,
+                enforce: bool = True) -> str:
     ensure(onto)
     if not title.strip():
         raise ValueError("A page needs a title.")
@@ -364,6 +385,9 @@ def upsert_page(onto: dict, title: str, body: str, domains: list[str] | None = N
         raise ValueError(f"status must be one of {STATUSES}")
     pages = onto["pages"]
     cur = next((p for p in pages if p["id"] == page_id), None) if page_id else None
+    if enforce:
+        doms = list(dict.fromkeys((domains or []) + ((cur or {}).get("domains") or [])))
+        check_publish(onto, by, doms, status, (cur or {}).get("status"))
     if cur is None:
         page_id = _page_id(title, {p["id"] for p in pages})
         cur = {"id": page_id, "created_at": now()}
@@ -382,6 +406,21 @@ def upsert_page(onto: dict, title: str, body: str, domains: list[str] | None = N
         cur.pop("certified_by", None)
         cur.pop("certified_at", None)
     return page_id
+
+
+def upsert_page_or_draft(onto: dict, *args, **kw) -> str | None:
+    """upsert_page for imports: when stewardship blocks the status asked for, the page is kept as a draft
+    instead; when even that is blocked (a certified page the importer may not change), None."""
+    try:
+        return upsert_page(onto, *args, **kw)
+    except PermissionError:
+        if kw.get("status", "draft") == "draft":
+            return None
+        kw["status"] = "draft"
+        try:
+            return upsert_page(onto, *args, **kw)
+        except PermissionError:
+            return None
 
 
 def delete_page(onto: dict, page_id: str) -> None:

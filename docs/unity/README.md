@@ -49,7 +49,7 @@ records in. Merging twice is safe.
 ```bash
 pip install -r requirements.txt
 streamlit run app.py                      # build a model, then open 🧭 Ontology Manager
-python -m pytest tests/test_unity.py      # 25 tests
+python -m pytest tests/test_unity.py      # 28 tests
 python -m modules.unity export model.ossie.yaml ontology/    # ontology as code
 ONTOLOGY_STORE=./store ONTOLOGY_MODEL=northwind python mcp_server/app.py   # MCP at http://localhost:8000/mcp
 ```

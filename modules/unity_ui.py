@@ -264,7 +264,13 @@ def _stewardship(onto):
     cur = st.text_input("Curators (comma separated)", ", ".join(onto.get("curators") or []), key="um_curators")
     enf = st.toggle("Enforce: only stewards and curators can certify or publish", bool(onto.get("stewardship_enforced")),
                     key="um_enforce")
-    if st.button("Save stewardship", type="primary", key="um_stew_save"):
+    manage = mg.can_manage_stewardship(onto, gui.current_user())
+    if not manage:
+        st.caption("Stewardship is enforced: only curators can change it.")
+    if st.button("Save stewardship", type="primary", key="um_stew_save", disabled=not manage):
+        if enf and not gui._split(cur):
+            st.error("Name at least one curator before you enforce stewardship, or nobody can change it.")
+            st.stop()
         for r in ed.itertuples(index=False):
             mg.set_stewards(onto, r.domain, gui._split(r.stewards))
         onto["curators"] = gui._split(cur)
@@ -408,6 +414,9 @@ def _actions(onto):
         b1, b2 = st.columns(2)
         save = b1.form_submit_button("Save action", type="primary")
         delete = b2.form_submit_button("Delete") if a else False
+    if (save or delete) and onto.get("stewardship_enforced") and not mg.can_publish(onto, gui.current_user(), doms):
+        st.error("Stewardship is enforced: only the stewards of these domains or a curator can change actions.")
+        save = delete = False
     if save:
         try:
             key = mg.upsert_action(onto, name, desc, kind, target, gui._split(inputs), doms, cls, appr,

@@ -703,14 +703,25 @@ with tab_net:
                         new_name != cid or desc.strip() != (c.get("description") or "").strip())
                     if redo:                           # a certified definition that changed needs a new review
                         cstatus = "draft"
+                    try:                               # stewardship: check before anything changes
+                        if cstatus != cert.get("status", "draft"):
+                            gv.check_publish(onto, gui.current_user(), [d for d in doms.split(",") if d.strip()]
+                                             or c.get("domains") or [], cstatus, cert.get("status", "draft"))
+                    except PermissionError as e:
+                        st.error(str(e))
+                        st.stop()
                     ed.update_class(onto, cid, role=role, description=desc,
                                     synonyms=syn.split(",") if syn else [])
                     if cnote.strip():
                         c["review_note"] = cnote.strip()
                     else:
                         c.pop("review_note", None)
-                    gv.certify(onto, "class", cid, cstatus, owner=cowner or None, by=gui.current_user(),
-                               domains=[d for d in doms.split(",") if d.strip()])
+                    try:
+                        gv.certify(onto, "class", cid, cstatus, owner=cowner or None, by=gui.current_user(),
+                                   domains=[d for d in doms.split(",") if d.strip()])
+                    except PermissionError as e:
+                        st.error(str(e))
+                        st.stop()
                     if new_name != cid:
                         try:
                             new = ed.rename_class(onto, cid, new_name)

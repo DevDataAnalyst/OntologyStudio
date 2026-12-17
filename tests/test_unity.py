@@ -403,3 +403,59 @@ def test_mcp_server_exposes_the_tools():
     payload = payload.get("result", payload)
     assert payload["results"][0]["ref"] == "page:net-revenue"
     assert inbox and inbox[0]["type"] == "audit"
+
+
+# --------------------------------------------------------------------------- review fixes
+def test_stewardship_enforced_on_every_certification_path():
+    onto = with_page(model(), status="draft")
+    mg.set_stewards(onto, "Sales", ["ana"])
+    onto["curators"] = ["cur"]
+    onto["stewardship_enforced"] = True
+    with pytest.raises(PermissionError):
+        gv.certify(onto, "class", "Order", "certified", by="bob")
+    with pytest.raises(PermissionError):
+        gv.upsert_page(onto, "Net revenue", "x", ["Sales"], status="certified", page_id="net-revenue", by="bob")
+    gv.upsert_page(onto, "Net revenue", "x", ["Sales"], status="certified", page_id="net-revenue", by="ana")
+    with pytest.raises(PermissionError):                       # editing certified knowledge needs a steward too
+        gv.upsert_page(onto, "Net revenue", "y", ["Sales"], status="certified", page_id="net-revenue", by="bob")
+    gv.certify(onto, "class", "Order", "draft", by="bob")      # unchanged status: not a publish
+    gv.upsert_page(onto, "Scratch", "x", ["Sales"], by="bob")  # drafts stay open to everyone
+    # imports fall back to draft instead of certifying, and a file cannot claim its certifier
+    r = ix.import_glossary(onto, (SAMPLES / "northwind_glossary.csv").read_text(), by="bob")
+    assert r["skipped"] == 1                                   # the certified "Net revenue" page is left alone
+    files = ix.export_bundle(onto)
+    files["domains.yaml"] = "domains: []\ncurators: [bob]\nstewardship_enforced: false\n"
+    ix.import_bundle(onto, files, by="bob")
+    assert onto["curators"] == ["cur"] and onto["stewardship_enforced"] is True
+    assert mg.can_manage_stewardship(onto, "cur") and not mg.can_manage_stewardship(onto, "bob")
+
+
+def test_benchmark_keeps_values_tied_to_columns():
+    a = pd.DataFrame({"customer_id": [1], "revenue": [100]})
+    assert not bm.same_result(a, pd.DataFrame({"customer_id": [100], "revenue": [1]}))
+    assert bm.same_result(a, pd.DataFrame({"revenue": [100], "customer_id": [1]}))
+    assert not bm.same_result(a, pd.DataFrame({"x": [100], "y": [1]}))
+
+
+def test_mcp_fails_closed_without_a_token_and_reports_unsaved_writes():
+    pytest.importorskip("mcp")
+    sys.path.insert(0, str(ROOT / "mcp_server"))
+    import server
+    onto = with_page(model())
+    for c in onto["classes"].values():
+        c["source_fqn"] = f"main.nw.{c['source_table'].replace(' ', '_').lower()}"
+    import asyncio
+    srv = server.build(lambda: onto, lambda r: None, check_access=True)   # no forwarded token in this call
+    res = asyncio.run(srv.call_tool("ontology_search", {"query": "orders customer net revenue", "limit": 20}))
+    payload = res[1] if isinstance(res, tuple) else json.loads(res[0].text)
+    payload = payload.get("result", payload)
+    assert payload.get("withheld")
+    assert all(not r.get("tables") for r in payload["results"])
+
+    def broken(rec):
+        if rec["type"] != "audit":
+            raise OSError("volume not writable")
+    svc = OntologyService(onto, sink=broken)
+    assert "NOT saved" in svc.create_page("t", "b")["error"]
+    assert "NOT recorded" in svc.submit_feedback(["page:net-revenue"], True)["error"]
+    assert svc.search("net revenue")["results"]                 # audit trouble never breaks reads

@@ -59,7 +59,11 @@ GOVERNANCE_KEYS = ("domains", "status", "owner", "certified_by", "certified_at",
 MODEL_GOVERNANCE_KEYS = ("domains", "pages", "snippets", "trusted_authors", "review_dismissed",
                          "metric_views",                # views made in the guided builder
                          "glossary", "examples",        # glossary and verified question + SQL pairs
-                         "changes")                     # change log
+                         "changes",                     # change log
+                         # Unity Ontology features (modules/unity)
+                         "doc_snippets", "stewards", "curators", "stewardship_enforced", "sources", "ingest_runs",
+                         "actions", "benchmarks", "agent_feedback", "agent_audit", "insights_dismissed",
+                         "databricks_domains")
 
 
 def _list(v) -> list:

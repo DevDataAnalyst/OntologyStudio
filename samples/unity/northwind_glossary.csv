@@ -1,0 +1,4 @@
+term,definition,domain,synonyms,owner,status
+Net revenue,"SUM(UnitPrice * Quantity * (1 - Discount)) over Order Details. Freight excluded.",Sales,"revenue;net sales",sales.ops@northwind.example,certified
+Late order,"An order shipped after its RequiredDate.",Sales,"delayed order;overdue order",sales.ops@northwind.example,draft
+Stock cover,"UnitsInStock divided by average monthly units sold.",Supply chain,"days of cover",purchasing@northwind.example,draft

@@ -1,0 +1,23 @@
+# Databricks App: Ontology Studio MCP server (deploy the folder built by scripts/build_mcp_app.py).
+# Databricks requires custom MCP server app names to start with "mcp-", e.g. mcp-ontology-studio.
+command: ["python", "app.py"]
+
+env:
+  # Same Volume store as the Ontology Studio app. Grant this app's service principal READ VOLUME and
+  # WRITE VOLUME on it (WRITE is only for <model>/agent_inbox/).
+  - name: ONTOLOGY_STORE
+    value: "/Volumes/main/ontology/store"
+  # Model folder in the store to serve (its newest Apache Ossie version, reloaded every 5 minutes).
+  - name: ONTOLOGY_MODEL
+    value: "northwind"
+  # "true" turns off ontology_create_page and ontology_submit_feedback (a read-only policy).
+  - name: READ_ONLY
+    value: "false"
+  # Comma-separated agent names allowed to connect (empty = any agent the workspace lets in).
+  - name: ALLOWED_AGENTS
+    value: ""
+  # Filter results by what the caller can read (needs the user authorization scope sql / catalog).
+  - name: CHECK_ACCESS
+    value: "true"
+  - name: MODEL_REFRESH_SECONDS
+    value: "300"

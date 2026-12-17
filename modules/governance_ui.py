@@ -333,6 +333,11 @@ def _snippets(onto, runner, uc_runner, on_databricks):
             if not mined and dialect != "databricks":
                 mined = sn.mine(recs, onto, dialect="databricks")
             res = sn.merge_into(onto, mined, ingest=ingest)
+            from .unity import manager as umg            # Ontology Manager > Sources keeps the run
+            umg.record_run(onto, "uc_query_history" if ingest == "query_history" else "query_log",
+                           "system.query.history" if ingest == "query_history" else ingest.replace("file:", ""),
+                           processed=len(recs), skipped=max(0, len(recs) - len(mined)) if not mined else 0,
+                           notes=f"{res['added']} new, {res['updated']} updated snippets", by=current_user())
             _commit(onto, f"{len(recs)} queries → {res['added']} new, {res['updated']} updated snippets")
         trusted = st.text_input("Trusted authors (comma separated, +0.3 author authority)",
                                 _csv(list((onto.get("trusted_authors") or {}).keys())), key="trusted")
@@ -719,6 +724,11 @@ def ask_tab(onto: dict, runner: dict, uc_runner, on_databricks: bool):
             t["attempts"] = [{k: v for k, v in x.items()} for x in a.get("attempts", [])]
             if t.get("sql"):
                 t["assets"]["sql_classes"] = tm.sql_classes(t["sql"], onto, dialect)
+            if mode == "ontology":                       # OntoRank: what was retrieved and what the answer cited
+                from .unity import knowledge as ukn
+                ranked = ukn.search(scoped, q, limit=12)
+                t["assets"]["retrieved"] = [r["ref"] for r in ranked]
+                t["assets"]["cited"] = ukn.cite(scoped, q, t.get("sql"), ranked) if t.get("sql") else []
             if execute is None and t["status"] == "ok":
                 t["rows"] = None
             t["cost_usd"] = tm.price(t, ss.get("price_in", tm.DEFAULT_PRICE_IN),

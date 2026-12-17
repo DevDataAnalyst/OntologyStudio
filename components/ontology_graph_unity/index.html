@@ -367,11 +367,11 @@
     runTicks(1, 0.025, 700);
     finishLayout(from, fit !== false, instantView, "Layout done · drag nodes to fine-tune");
   }
-  function settleNew() {
+  function settleNew(fit) {
     const from = snapshot();
     forces();
     runTicks(0.5, 0.05, 220);
-    finishLayout(from, false, false, null);
+    finishLayout(from, !!fit, true, null);      // fit on the final places, before nodes glide there
   }
   function finishLayout(from, fit, instantView, msg) {
     const to = snapshot();
@@ -397,7 +397,8 @@
     anim = d3.timer((elapsed) => {
       const k = Math.min(1, elapsed / ms);
       step(d3.easeCubicInOut(k));
-      if (k >= 1) { anim.stop(); anim = null; applyClasses(); }
+      if (k >= 1) { anim.stop(); anim = null; applyClasses();
+        if (st.refit && !st.userZoomed) { st.refit = false; fitView(true); } }
     });
   }
 
@@ -913,7 +914,8 @@
       const r = $("stage").getBoundingClientRect();
       if (Math.abs(r.width - lastW) < 2 && Math.abs(r.height - lastH) < 2) return;
       lastW = r.width; lastH = r.height;
-      if (!st.userZoomed && st.nodes.length) fitView(false);
+      if (st.userZoomed || !st.nodes.length) return;
+      if (anim) st.refit = true; else fitView(false);    // mid-glide positions are not the final ones
     }).observe($("stage"));
     window.__graph = st;
     window.__sim = () => sim;
@@ -971,10 +973,13 @@
     forces();
     const total = st.nodes.filter(visibleNode).length;
     missing = st.nodes.filter((n) => n._new && visibleNode(n)).length;
+    // only a model whose concepts have no saved places gets a full layout: tables and metrics that the
+    // D3 / Svelvet diagrams never placed settle around the saved concepts instead of resetting them
+    const concepts = st.nodes.filter(isConcept), unplacedConcepts = concepts.filter((n) => n._new).length;
     if (st.first && total) {
       st.first = false;
-      if (missing > total / 2) { st.nodes.forEach((n) => { n._new = false; }); relayout(true, true); }
-      else { if (missing) settleNew(); fitView(false); }
+      if (unplacedConcepts > concepts.length / 2) { st.nodes.forEach((n) => { n._new = false; }); relayout(true, true); }
+      else if (missing) settleNew(true); else fitView(false);
     } else if (missing) settleNew();
     st.nodes.forEach((n) => { n._new = false; });
 

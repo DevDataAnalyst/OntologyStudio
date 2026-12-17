@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Ontology graph</title>
+<script src="./d3.v7.min.js"></script>
+<!--
+  Ontology network drawn like the graph view of Databricks Unity Ontology (Ontology Manager):
+  white canvas, round nodes with a type icon and the name underneath, thin grey edges with the
+  relationship's name in the middle, a Filter box and an asset-type checklist at the top right,
+  and zoom controls at the bottom left.
+
+  Node types
+    concept  — an ontology class (pale yellow, page icon); bigger when it has more relationships,
+               name in bold once certified
+    table    — the class's source table (lavender, table icon), linked "is recorded in"
+    metric   — a metric defined on a class (rose, gauge icon), linked "is derived from"
+    external — a table seen only in lineage (lavender, dashed)
+  Edge kinds: rel (relationship), sug (suggestion, dashed amber), lin (lineage, dotted green),
+              src (class -> table), met (metric -> class)
+
+  Same arguments and the same events as components/ontology_graph (D3) and the Svelvet diagram,
+  so modules/graph_component.handle_event serves all three.
+-->
+<style>
+  @font-face { font-family:"Roboto"; font-style:normal; font-weight:100 900; font-display:swap;
+               src:url("../../app/static/fonts/roboto-latin-wght-normal.woff2") format("woff2"); }
+  :root { --bg:#ffffff; --fg:#11171c; --muted:#5f7281; --line:#e8ecf0; --border:#cbd2d9; --panel:#ffffff;
+          --hover:#f3f5f7; --blue:#2272b4; --blue-soft:#e9f2fa; --shadow:0 1px 3px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.06); }
+  .dark { --bg:#1f272d; --fg:#e8ecf0; --muted:#92a4b3; --line:#323f4a; --border:#41505c; --panel:#232e35;
+          --hover:#2c3942; --blue:#4299e0; --blue-soft:#1c3346; --shadow:0 1px 3px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.35); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--fg);
+               font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+               font-size:13px; }
+  #wrap { display:flex; flex-direction:column; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+          background:var(--bg); }
+  #wrap:fullscreen { border-radius:0; }
+  /* header: breadcrumb left, tools + Filter right */
+  #head { display:flex; align-items:center; gap:10px; height:42px; padding:0 12px; border-bottom:1px solid var(--line);
+          background:var(--bg); }
+  #crumb { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12.5px;
+           color:var(--fg); }
+  #crumb .home { color:var(--fg); }
+  #crumb .sep { color:var(--muted); margin:0 6px; }
+  #crumb b { font-weight:600; }
+  #tools { position:absolute; left:12px; top:12px; z-index:5; display:flex; gap:4px; align-items:center; flex-wrap:wrap;
+           max-width:calc(100% - 200px); }
+  #tools .tb { height:26px; padding:0 8px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .tb { font:inherit; font-size:12.5px; color:var(--fg); background:var(--bg); border:1px solid var(--border);
+        border-radius:4px; height:28px; padding:0 9px; cursor:pointer; white-space:nowrap; display:inline-flex;
+        align-items:center; gap:5px; }
+  .tb:hover:not(:disabled) { background:var(--hover); }
+  .tb.on { background:var(--blue-soft); border-color:var(--blue); color:var(--blue); }
+  .tb:disabled { opacity:.45; cursor:default; }
+  .tb svg { width:14px; height:14px; }
+  .tsep { width:1px; height:18px; background:var(--line); margin:0 2px; }
+  #filter { position:relative; width:220px; flex:none; }
+  #filter svg { position:absolute; left:9px; top:7px; width:14px; height:14px; color:var(--muted); pointer-events:none; }
+  #q { font:inherit; font-size:12.5px; color:var(--fg); background:var(--bg); border:1px solid var(--border);
+       border-radius:4px; height:28px; width:100%; padding:0 8px 0 29px; outline:none; }
+  #q:focus { border-color:var(--blue); box-shadow:0 0 0 1px var(--blue); }
+  #q::placeholder { color:var(--muted); }
+  #stage { flex:1; position:relative; overflow:hidden; }
+  #stage svg#graph { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  /* asset-type checklist (top right) */
+  #types { position:absolute; right:12px; top:12px; z-index:5; background:var(--panel); border:1px solid var(--line);
+           border-radius:6px; padding:8px 10px 6px; box-shadow:var(--shadow); font-size:12.5px; min-width:150px; }
+  #types label { display:flex; align-items:center; gap:7px; height:24px; cursor:pointer; user-select:none; white-space:nowrap; }
+  #types input { appearance:none; -webkit-appearance:none; width:15px; height:15px; margin:0; border:1px solid var(--border);
+                 border-radius:3px; background:var(--bg); display:grid; place-content:center; cursor:pointer; flex:none; }
+  #types input:checked { background:var(--blue); border-color:var(--blue); }
+  #types input:checked::after { content:""; width:8px; height:4px; border:2px solid #fff; border-top:0; border-right:0;
+                                transform:rotate(-45deg) translate(1px,-1px); }
+  #types .ic { width:15px; height:15px; flex:none; }
+  #types .n { color:var(--muted); margin-left:auto; padding-left:10px; font-variant-numeric:tabular-nums; }
+  #types .foot { border-top:1px solid var(--line); margin-top:5px; padding-top:5px; }
+  #types a { color:var(--blue); cursor:pointer; text-decoration:none; font-size:12.5px; }
+  #types a:hover { text-decoration:underline; }
+  #types.min .body { display:none; }
+  /* zoom controls (bottom left) */
+  #zoomctl { position:absolute; left:10px; bottom:10px; z-index:5; display:flex; flex-direction:column; gap:2px; }
+  #zoomctl button { width:24px; height:24px; border:none; background:transparent; color:var(--muted); cursor:pointer;
+                    border-radius:4px; display:grid; place-content:center; padding:0; }
+  #zoomctl button:hover { background:var(--hover); color:var(--fg); }
+  #zoomctl svg { width:14px; height:14px; }
+  /* status + contextual actions (bottom centre, where Genie's prompt box sits in Unity) */
+  #dock { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); z-index:6; display:flex; flex-direction:column;
+          align-items:center; gap:6px; max-width:calc(100% - 120px); pointer-events:none; }
+  #status { background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:16px; padding:4px 12px;
+            box-shadow:var(--shadow); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  #actions { display:none; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--border);
+             border-radius:8px; padding:6px 8px; box-shadow:var(--shadow); pointer-events:auto; flex-wrap:wrap; justify-content:center; }
+  #actions.show { display:flex; }
+  #actions .what { font-size:12.5px; padding:0 4px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #actions .what span { color:var(--muted); }
+  #tip { position:absolute; z-index:10; pointer-events:none; background:var(--panel); color:var(--fg);
+         border:1px solid var(--line); border-radius:6px; padding:9px 11px; max-width:320px; font-size:12px;
+         box-shadow:var(--shadow); opacity:0; transition:opacity .12s; line-height:1.45; }
+  #tip.show { opacity:1; }
+  #tip .t { font-weight:600; font-size:13px; display:flex; align-items:center; gap:6px; }
+  #tip .m { color:var(--muted); }
+  #tip .chips { margin-top:5px; display:flex; flex-wrap:wrap; gap:4px; }
+  #tip .chip { background:var(--hover); border-radius:4px; padding:0 6px; }
+  #tip .chip.cert { background:#e6f4ea; color:#1e6b34; }
+  .dark #tip .chip.cert { background:#1d3a26; color:#8fd19e; }
+  #tip .cols { margin-top:6px; columns:2; column-gap:12px; }
+  #tip .cols div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; }
+  #tip code { font-size:11px; background:var(--hover); padding:1px 4px; border-radius:3px; }
+  #empty { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="head">
+    <div id="crumb"><span class="home">Ontology</span><span class="sep">›</span><b id="title">Model</b></div>
+    <div id="filter">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <input id="q" type="search" placeholder="Filter" autocomplete="off" />
+    </div>
+  </div>
+  <div id="stage">
+    <svg id="graph" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="tools">
+      <button class="tb on" id="mSelect" title="Select, drag and inspect (Esc)">Select</button>
+      <button class="tb" id="mConnect" title="Drag from a concept to the concept it points to, or click both (C)">＋ Connect</button>
+      <span class="tsep"></span>
+      <button class="tb" id="bLayout" title="Re-run the layout (L)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>Re-layout</button>
+      <button class="tb" id="bSvg" title="Download the graph as SVG">SVG</button>
+      <button class="tb" id="bPng" title="Download the graph as PNG">PNG</button>
+      <button class="tb" id="bFull" title="Full screen">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+    </div>
+    <div id="types"><div class="body" id="typeList"></div>
+      <div class="foot"><a id="showAll">Show all</a></div></div>
+    <div id="zoomctl">
+      <button id="bIn" title="Zoom in"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>
+      <button id="bOut" title="Zoom out"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h10"/></svg></button>
+      <button id="bFit" title="Fit to screen (F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+    </div>
+    <div id="dock">
+      <div id="actions">
+        <span class="what" id="actWhat"></span>
+        <button class="tb" id="bRepT" title="Click the new target concept next">Repoint target</button>
+        <button class="tb" id="bRepS" title="Click the new source concept next">Repoint source</button>
+        <button class="tb" id="bDel" title="Delete the selected relationship (Del)">Delete</button>
+        <button class="tb" id="bAcc" title="Accept the selected suggestion">✓ Accept</button>
+        <button class="tb" id="bRej" title="Reject the selected suggestion">✕ Reject</button>
+      </div>
+      <div id="status">Ready</div>
+    </div>
+    <div id="tip"></div>
+    <div id="empty">No concepts to show yet.</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // ------------------------------------------------------------------ Streamlit protocol
+  function post(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
+  }
+  let counter = 0;
+  function send(evt) {
+    evt.nonce = Date.now() + "-" + (counter++);
+    post("streamlit:setComponentValue", { value: evt, dataType: "json" });
+  }
+
+  // ------------------------------------------------------------------ icons (16 x 16, stroked)
+  const ICON = {
+    page: '<path d="M3.5 1.75h5.25L12 5v3.25"/><path d="M3.5 1.75v12.5h4.25"/><path d="M8.5 1.75V5.25H12"/>' +
+          '<path d="M5.75 7.75h3M5.75 10h1.75"/><circle cx="10.4" cy="11.4" r="1.45"/><circle cx="13" cy="13.9" r="1.45"/>' +
+          '<path d="M11.4 12.45l.6.45"/>',
+    table: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.25h12M6 6.25v7.25M10 6.25v7.25"/>',
+    metric: '<path d="M2.25 11.5a5.75 5.75 0 1 1 11.5 0"/><path d="M8 11.5l2.9-3.6"/><circle cx="8" cy="11.5" r=".9"/>' +
+            '<path d="M4.3 7.5l.8.6M8 4.6v1M11.7 7.5l-.8.6"/>',
+    lineage: '<circle cx="3.5" cy="8" r="1.75"/><circle cx="12.5" cy="3.75" r="1.75"/><circle cx="12.5" cy="12.25" r="1.75"/>' +
+             '<path d="M5.1 7.25l5.8-2.75M5.1 8.75l5.8 2.75"/>',
+    suggest: '<path d="M8 1.75v2M8 12.25v2M1.75 8h2M12.25 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>' +
+             '<circle cx="8" cy="8" r="2.25"/>'
+  };
+  // node / filter types, in checklist order
+  const TYPES = [
+    { key: "concept",  label: "Concepts",      icon: "page" },
+    { key: "table",    label: "Tables",        icon: "table" },
+    { key: "metric",   label: "Metrics",       icon: "metric" },
+    { key: "lin",      label: "Lineage",       icon: "lineage" },
+    { key: "sug",      label: "Suggestions",   icon: "suggest" },
+    { key: "labels",   label: "Edge labels",   icon: null }
+  ];
+  const PAL = {
+    light: {
+      concept: { fill: "#fdf3d1", stroke: "#d6b656", ink: "#1f1f1f" },
+      table:   { fill: "#eceefa", stroke: "#8d93c9", ink: "#33386b" },
+      metric:  { fill: "#fbede9", stroke: "#d49686", ink: "#7a3524" },
+      external:{ fill: "#f4f5fb", stroke: "#a3a8d4", ink: "#4a4f80" },
+      edge: "#8a8a8a", label: "#6e6e6e", node: "#5c5c5c", nodeStrong: "#3d3d3d", sel: "#2272b4", hit: "#f2b705",
+      sug: "#c7861c", lin: "#4f8d5b", connect: "#2272b4" },
+    dark: {
+      concept: { fill: "#4a3f1c", stroke: "#cfae4f", ink: "#fbe9b5" },
+      table:   { fill: "#2c3156", stroke: "#8d93c9", ink: "#d7daf5" },
+      metric:  { fill: "#4b2a23", stroke: "#d49686", ink: "#f6d2c8" },
+      external:{ fill: "#262b45", stroke: "#7b81b8", ink: "#c3c7ee" },
+      edge: "#7d8a95", label: "#9fb0bd", node: "#c4ced6", nodeStrong: "#eef2f5", sel: "#4299e0", hit: "#f2c94c",
+      sug: "#e0a63e", lin: "#7cbf8a", connect: "#4299e0" }
+  };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+  const $ = (id) => document.getElementById(id);
+
+  // ------------------------------------------------------------------ state
+  const st = {
+    nodes: [], links: [], byId: new Map(), mode: "select", pendingSource: null, sel: null, hoverId: null,
+    dark: false, pal: PAL.light, bg: "#ffffff", themeSig: "", height: 640, first: true, query: "", hits: [],
+    show: { concept: true, table: true, metric: true, lin: true, sug: true, labels: true }
+  };
+  let svg, root, gLinks, gLabels, gNodes, rubber, defs, styleEl, zoom, sim;
+  let transform = d3.zoomIdentity;
+  const measureCtx = document.createElement("canvas").getContext("2d");
+
+  function status(t) { $("status").textContent = t; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function textWidth(t, weight, size) {
+    measureCtx.font = (weight || 400) + " " + (size || 11) + "px " + FONT;
+    return measureCtx.measureText(t).width;
+  }
+  function truncate(t, max) { return t.length > max ? t.slice(0, max - 1) + "…" : t; }
+  function kindOf(n) {            // node type used for colours, icons and the checklist
+    if (n.role === "table") return "table";
+    if (n.role === "metric") return "metric";
+    if (n.role === "external") return "external";
+    return "concept";
+  }
+  function isConcept(n) { return kindOf(n) === "concept"; }
+  function iconOf(n) { const k = kindOf(n); return k === "concept" ? "page" : k === "metric" ? "metric" : "table"; }
+
+  // ------------------------------------------------------------------ styles (inside the SVG so exports keep them)
+  function svgCss() {
+    const p = st.pal;
+    const nodeCss = ["concept", "table", "metric", "external"].map((k) =>
+      `.node.${k} .disc { fill:${p[k].fill}; stroke:${p[k].stroke}; }
+       .node.${k} .icon { stroke:${p[k].ink}; }`).join("\n");
+    return `
+      ${nodeCss}
+      .node .disc { stroke-width:1.5; }
+      .node.external .disc { stroke-dasharray:3 2.5; }
+      .node .icon { fill:none; stroke-width:1.35; stroke-linecap:round; stroke-linejoin:round; }
+      .node .name { font: 400 11px ${FONT}; fill:${p.node}; text-anchor:middle; dominant-baseline:hanging;
+                    paint-order:stroke; stroke:${st.bg}; stroke-width:3px; stroke-linejoin:round; }
+      .node .name.strong { font-weight:600; fill:${p.nodeStrong}; }
+      .node .ring { fill:none; stroke:none; stroke-width:2.25; }
+      .node.sel .ring { stroke:${p.sel}; }
+      .node.hit .ring { stroke:${p.hit}; stroke-width:2.5; }
+      .node.pending .ring { stroke:${p.connect}; stroke-dasharray:5 3; stroke-width:2.25; animation: dash .8s linear infinite; }
+      .node { cursor:pointer; transition: opacity .15s; }
+      .node:hover .disc { stroke-width:2.25; }
+      .node.dim, .lk.dim, .elabel.dim { opacity:.15; }
+      .link { fill:none; stroke-linecap:round; }
+      .link.rel, .link.src, .link.met { stroke:${p.edge}; stroke-width:1.1; }
+      .link.sug { stroke:${p.sug}; stroke-width:1.3; stroke-dasharray:5 4; }
+      .link.lin { stroke:${p.lin}; stroke-width:1.4; stroke-dasharray:1.5 4; animation: flow 1.1s linear infinite; }
+      .link.hl { stroke:${p.sel}; stroke-width:1.6; }
+      .link.sel { stroke:${p.sel}; stroke-width:2.4; }
+      .hitpath { fill:none; stroke:transparent; stroke-width:12; cursor:pointer; }
+      .lk { transition: opacity .15s; }
+      .elabel text { font: 400 9.5px ${FONT}; fill:${p.label}; text-anchor:middle; dominant-baseline:central;
+                     paint-order:stroke; stroke:${st.bg}; stroke-width:4px; stroke-linejoin:round; }
+      .elabel.sug text { fill:${p.sug}; }
+      .elabel.lin text { fill:${p.lin}; }
+      .elabel.sel text, .elabel.hl text { fill:${p.sel}; font-weight:600; }
+      .elabel { pointer-events:none; transition: opacity .15s; }
+      .rubber { stroke:${p.connect}; stroke-width:1.6; stroke-dasharray:5 4; fill:none; pointer-events:none; }
+      @keyframes flow { to { stroke-dashoffset: -11; } }
+      @keyframes dash { to { stroke-dashoffset: -16; } }
+    `;
+  }
+  function buildMarkers() {       // lineage arrows only: Unity draws plain lines for everything else
+    defs.selectAll("marker").remove();
+    [["lin", st.pal.lin], ["sel", st.pal.sel]].forEach(([n, c]) => {
+      defs.append("marker").attr("id", "m-arrow-" + n).attr("viewBox", "-10 -5 10 10").attr("refX", 0).attr("refY", 0)
+        .attr("markerWidth", 9).attr("markerHeight", 9).attr("markerUnits", "userSpaceOnUse").attr("orient", "auto")
+        .append("path").attr("d", "M-9,-4L0,0L-9,4Z").attr("fill", c);
+    });
+  }
+
+  // ------------------------------------------------------------------ geometry
+  function degreeOf(id) { let d = 0; st.links.forEach((l) => { if (l.kind === "rel" && (l.s === id || l.t === id)) d++; }); return d; }
+  function size(n) {
+    const k = kindOf(n);
+    n.r = k === "concept" ? 15 + Math.min(7, degreeOf(n.id) * 1.4) + (n.role === "fact" ? 1.5 : 0)
+        : k === "metric" ? 12 : 13;
+    n.title = truncate(n.label || n.id, 28);
+    n.strong = k === "concept" ? (n.status === "certified" || n.role === "fact") : false;
+    n.lw = textWidth(n.title, n.strong ? 600 : 400, 11);
+    n.w = Math.max(2 * n.r, n.lw);          // bounding box (fit, hit tests, export)
+    n.h = 2 * n.r + 18;
+  }
+  function circlePoint(n, tx, ty, pad) {
+    const dx = tx - n.x, dy = ty - n.y, len = Math.hypot(dx, dy) || 1;
+    const r = n.r + (pad || 1.5);
+    return { x: n.x + dx / len * r, y: n.y + dy / len * r };
+  }
+  function linkGeometry(l) {
+    const a = l.source, b = l.target;
+    if (!a || !b || a.x == null || b.x == null) return null;
+    if (a === b) {
+      const r = 26 + 10 * (l._k || 0);
+      const x0 = a.x + a.r * 0.5, y0 = a.y - a.r * 0.85, x1 = a.x + a.r * 0.95, y1 = a.y - a.r * 0.3;
+      return { d: `M${x0},${y0} C${x0 + r * 0.2},${y0 - r} ${x1 + r},${y1 - r * 0.2} ${x1},${y1}`,
+               mx: a.x + a.r + r * 0.45, my: a.y - a.r - r * 0.45 };
+    }
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    const off = l._off || 0;
+    const cx = (a.x + b.x) / 2 - dy / len * off, cy = (a.y + b.y) / 2 + dx / len * off;
+    const p0 = circlePoint(a, off ? cx : b.x, off ? cy : b.y);
+    const p2 = circlePoint(b, off ? cx : a.x, off ? cy : a.y, l.kind === "lin" ? 3 : 1.5);
+    if (!off) return { d: `M${p0.x},${p0.y}L${p2.x},${p2.y}`, mx: (p0.x + p2.x) / 2, my: (p0.y + p2.y) / 2 };
+    return { d: `M${p0.x},${p0.y}Q${cx},${cy} ${p2.x},${p2.y}`,
+             mx: 0.25 * p0.x + 0.5 * cx + 0.25 * p2.x, my: 0.25 * p0.y + 0.5 * cy + 0.25 * p2.y };
+  }
+  function computeOffsets() {
+    const groups = new Map();
+    st.links.forEach((l) => {
+      const key = l.s < l.t ? l.s + "\u0000" + l.t : l.t + "\u0000" + l.s;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(l);
+    });
+    groups.forEach((ls) => ls.forEach((l, i) => {
+      l._k = i;
+      if (l.s === l.t || ls.length === 1) { l._off = 0; return; }
+      l._off = (l.s < l.t ? 1 : -1) * (i - (ls.length - 1) / 2) * 30;
+    }));
+  }
+
+  // ------------------------------------------------------------------ simulation (organic layout, like Unity)
+  function forces() {
+    sim.nodes(st.nodes.filter(visibleNode));          // hidden types take no part in the layout
+    const vis = st.links.filter(visibleLink);
+    const n = st.nodes.filter(visibleNode).length;
+    sim.force("link", d3.forceLink(vis).id((d) => d.id)
+      .distance((l) => l.source.r + l.target.r + (l.kind === "rel" ? 115 : l.kind === "lin" ? 120 : l.kind === "sug" ? 110 : 78))
+      .strength((l) => (l.kind === "rel" ? 0.45 : l.kind === "src" || l.kind === "met" ? 0.8 : 0.2)));
+    sim.force("charge", d3.forceManyBody().strength((d) => isConcept(d) ? -520 - Math.min(300, n * 3) : -240).distanceMax(900));
+    sim.force("collide", d3.forceCollide((d) => Math.max(d.r + 22, Math.min(d.lw / 2 + 10, 72))).strength(0.9).iterations(3));
+    sim.force("x", d3.forceX(0).strength(0.045));
+    sim.force("y", d3.forceY(0).strength(0.06));
+  }
+  function snapshot() { return new Map(st.nodes.map((n) => [n.id, { x: n.x, y: n.y }])); }
+  function runTicks(alpha, decay, maxTicks) {
+    sim.stop();
+    sim.alpha(alpha).alphaDecay(decay);
+    const n = Math.min(maxTicks, Math.ceil(Math.log(sim.alphaMin() / alpha) / Math.log(1 - decay)));
+    for (let i = 0; i < n; ++i) sim.tick();
+  }
+  function relayout(fit, instantView) {
+    const from = snapshot();
+    st.nodes.forEach((n) => {
+      n.fx = null; n.fy = null;
+      if (n.x == null || isNaN(n.x)) { const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 260;
+        n.x = Math.cos(a) * d; n.y = Math.sin(a) * d; }
+    });
+    forces();
+    runTicks(1, 0.025, 700);
+    finishLayout(from, fit !== false, instantView, "Layout done · drag nodes to fine-tune");
+  }
+  function settleNew(fit) {
+    const from = snapshot();
+    forces();
+    runTicks(0.5, 0.05, 220);
+    finishLayout(from, !!fit, true, null);      // fit on the final places, before nodes glide there
+  }
+  function finishLayout(from, fit, instantView, msg) {
+    const to = snapshot();
+    sim.nodes().forEach((n) => { n._placed = true; });
+    st.nodes.forEach((n) => { n.fx = n.x; n.fy = n.y; });
+    sendPositions();
+    if (fit) fitView(!instantView);
+    if (msg) status(msg);
+    animateFrom(from, to, 650);
+  }
+  let anim = null;
+  function animateFrom(from, to, ms) {
+    if (anim) anim.stop();
+    const movers = st.nodes.filter((n) => { const a = from.get(n.id), b = to.get(n.id);
+      return a && b && a.x != null && !isNaN(a.x) && (Math.abs(a.x - b.x) > 1 || Math.abs(a.y - b.y) > 1); });
+    if (!movers.length) { ticked(); return; }
+    const step = (k) => {
+      movers.forEach((n) => { const a = from.get(n.id), b = to.get(n.id);
+        n.x = n.fx = a.x + (b.x - a.x) * k; n.y = n.fy = a.y + (b.y - a.y) * k; });
+      ticked();
+    };
+    step(0);
+    anim = d3.timer((elapsed) => {
+      const k = Math.min(1, elapsed / ms);
+      step(d3.easeCubicInOut(k));
+      if (k >= 1) { anim.stop(); anim = null; applyClasses();
+        if (st.refit && !st.userZoomed) { st.refit = false; fitView(true); } }
+    });
+  }
+
+  let posTimer = null;
+  function sendPositions() {
+    clearTimeout(posTimer);
+    posTimer = setTimeout(() => {
+      const out = {};
+      st.nodes.forEach((n) => { if (n._placed && n.x != null) out[n.id] = { x: Math.round(n.x), y: Math.round(n.y) }; });
+      send({ type: "positions", positions: out });
+    }, 400);
+  }
+
+  function placeNearNeighbours(list) {
+    list.forEach((n) => {
+      const nb = st.links.map((l) => (l.s === n.id ? l.target : l.t === n.id ? l.source : null))
+        .filter((m) => m && m._placed && !m._new && m.x != null);
+      if (nb.length) {
+        const a = Math.random() * Math.PI * 2;
+        n.x = d3.mean(nb, (m) => m.x) + Math.cos(a) * 70;
+        n.y = d3.mean(nb, (m) => m.y) + Math.sin(a) * 70;
+      } else { n.x = null; n.y = null; }
+      n.fx = null; n.fy = null;
+    });
+  }
+
+  // ------------------------------------------------------------------ visibility
+  function visibleNode(n) {
+    const k = kindOf(n);
+    if (k === "concept") return st.show.concept;
+    if (k === "table") return st.show.table;
+    if (k === "metric") return st.show.metric;
+    return st.show.lin;                                   // external lineage tables
+  }
+  function visibleLink(l) {
+    if (!visibleNode(l.source) || !visibleNode(l.target)) return false;
+    if (l.kind === "sug") return st.show.sug;
+    if (l.kind === "lin") return st.show.lin;
+    return true;
+  }
+
+  // ------------------------------------------------------------------ type checklist
+  function buildTypes() {
+    const counts = { concept: 0, table: 0, metric: 0, lin: 0, sug: 0, labels: null };
+    st.nodes.forEach((n) => { const k = kindOf(n); if (k === "external") counts.lin += 0; else counts[k]++; });
+    st.links.forEach((l) => { if (l.kind === "lin") counts.lin++; if (l.kind === "sug") counts.sug++; });
+    const p = st.pal;
+    const tint = { concept: p.concept.stroke, table: p.table.stroke, metric: p.metric.stroke, lin: p.lin, sug: p.sug };
+    $("typeList").innerHTML = TYPES.filter((t) => t.key === "labels" || t.key === "concept" || counts[t.key])
+      .map((t) => `<label><input type="checkbox" data-k="${t.key}" ${st.show[t.key] ? "checked" : ""}/>` +
+        (t.icon ? `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="${tint[t.key]}" stroke-width="1.35" ` +
+                  `stroke-linecap="round" stroke-linejoin="round">${ICON[t.icon]}</svg>`
+                : `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M2 8h12"/><path d="M5 5.5h6" stroke-width="1.1" opacity=".6"/></svg>`) +
+        `<span>${t.label}</span>` + (counts[t.key] != null ? `<span class="n">${counts[t.key]}</span>` : "") + `</label>`)
+      .join("");
+    $("typeList").querySelectorAll("input").forEach((el) => {
+      el.onchange = () => { st.show[el.dataset.k] = el.checked; onVisibility(); };
+    });
+  }
+  function onVisibility() {
+    const fresh = st.nodes.filter((n) => visibleNode(n) && !n._placed);
+    placeNearNeighbours(fresh);
+    draw(); forces();
+    if (fresh.length > 8) relayout(true); else if (fresh.length) settleNew();
+    if (st.query) updateHits();
+  }
+
+  // ------------------------------------------------------------------ drawing
+  function draw() {
+    const vis = st.links.filter(visibleLink);
+    const lk = gLinks.selectAll("g.lk").data(vis, (d) => d.id);
+    lk.exit().remove();
+    const lkEnter = lk.enter().append("g").attr("class", "lk");
+    lkEnter.append("path").attr("class", "link");
+    lkEnter.append("path").attr("class", "hitpath");
+    const lkAll = lkEnter.merge(lk);
+    lkAll.select("path.link").attr("class", (d) => "link " + d.kind);
+    lkAll.select("path.hitpath")
+      .on("click", (ev, d) => { ev.stopPropagation(); clickLink(d); })
+      .on("mouseenter", (ev, d) => { hoverLink(d, true); showTip(ev, linkTip(d)); })
+      .on("mousemove", (ev) => moveTip(ev))
+      .on("mouseleave", (ev, d) => { hoverLink(d, false); hideTip(); });
+    const lb = gLabels.selectAll("g.elabel").data(vis, (d) => d.id);
+    lb.exit().remove();
+    const lbEnter = lb.enter().append("g").attr("class", "elabel");
+    lbEnter.append("text");
+    lbEnter.merge(lb).attr("class", (d) => "elabel " + d.kind).select("text")
+      .text((d) => { const t = edgeText(d); d._lw = textWidth(t, 400, 9.5); return t; });
+
+    const nv = st.nodes.filter(visibleNode);
+    const nd = gNodes.selectAll("g.node").data(nv, (d) => d.id);
+    nd.exit().remove();
+    const ne = nd.enter().append("g").call(dragBehaviour())
+      .on("click", (ev, d) => { ev.stopPropagation(); clickNode(d); })
+      .on("dblclick", (ev, d) => { ev.stopPropagation(); focusNode(d); })
+      .on("mouseenter", (ev, d) => { hoverNode(d.id); showTip(ev, nodeTip(d)); })
+      .on("mousemove", (ev) => moveTip(ev))
+      .on("mouseleave", () => { hoverNode(null); hideTip(); });
+    ne.append("circle").attr("class", "ring");
+    ne.append("circle").attr("class", "disc");
+    ne.append("g").attr("class", "icon");
+    ne.append("text").attr("class", "name");
+    ne.merge(nd).attr("class", (d) => "node " + kindOf(d)).each(function (d) {
+      const g = d3.select(this);
+      g.select("circle.disc").attr("r", d.r);
+      g.select("circle.ring").attr("r", d.r + 4);
+      const s = d.r * (kindOf(d) === "concept" ? 1.02 : 0.98);
+      g.select("g.icon").attr("transform", `translate(${-s / 2},${-s / 2}) scale(${s / 16})`)
+        .html(ICON[iconOf(d)]);
+      g.select("text.name").attr("y", d.r + 5).classed("strong", !!d.strong).text(d.title);
+    });
+    applyClasses();
+    ticked();
+    $("empty").style.display = st.nodes.length ? "none" : "flex";
+  }
+  function edgeText(l) {
+    if (l.kind === "rel") return l.verb || l.pid || "";
+    if (l.kind === "sug") return "suggested · " + Math.round((l.conf || 0) * 100) + "%";
+    if (l.kind === "lin") return "feeds";
+    return l.label || "";
+  }
+  function ticked() {
+    gLinks.selectAll("g.lk").each(function (l) {
+      const g = d3.select(this), geo = linkGeometry(l);
+      if (!geo) return;
+      l._mx = geo.mx; l._my = geo.my;
+      g.select("path.link").attr("d", geo.d).attr("marker-end", markerEnd(l));
+      g.select("path.hitpath").attr("d", geo.d);
+    });
+    gLabels.selectAll("g.elabel").attr("transform", (l) => `translate(${l._mx || 0},${l._my || 0})`);
+    gNodes.selectAll("g.node").attr("transform", (d) => `translate(${d.x || 0},${d.y || 0})`);
+  }
+  function roomFor(l) {
+    const a = l.source, b = l.target;
+    if (!a || !b || a.x == null || b.x == null || a === b) return true;
+    return Math.hypot(b.x - a.x, b.y - a.y) - a.r - b.r >= (l._lw || 0) + 10;
+  }
+  function markerEnd(l) {
+    if (l.kind !== "lin") return null;
+    return st.sel && st.sel.type === "link" && st.sel.id === l.id ? "url(#m-arrow-sel)" : "url(#m-arrow-lin)";
+  }
+  function applyClasses() {
+    const sel = st.sel, hov = st.hoverId, neigh = new Set(), hoverLinkId = st.hoverLink || null;
+    if (hov) {
+      neigh.add(hov);
+      st.links.forEach((l) => { if (visibleLink(l) && (l.s === hov || l.t === hov)) { neigh.add(l.s); neigh.add(l.t); } });
+    }
+    const isSel = (l) => !!(sel && sel.type === "link" && sel.id === l.id);
+    st.links.forEach((l) => { l._hl = !!(hov && (l.s === hov || l.t === hov)) || l.id === hoverLinkId; });
+    gNodes.selectAll("g.node")
+      .classed("sel", (d) => !!(sel && sel.type === "node" && sel.id === d.id))
+      .classed("hit", (d) => st.hits.indexOf(d.id) >= 0)
+      .classed("pending", (d) => st.pendingSource === d.id)
+      .classed("dim", (d) => !!((hov && !neigh.has(d.id)) || (st.query && st.hits.indexOf(d.id) < 0 && !hov)));
+    gLinks.selectAll("g.lk")
+      .classed("dim", (l) => !!((hov && !(l.s === hov || l.t === hov)) ||
+        (st.query && !hov && !(st.hits.indexOf(l.s) >= 0 && st.hits.indexOf(l.t) >= 0))))
+      .select("path.link").classed("sel", isSel).classed("hl", (l) => l._hl && !isSel(l));
+    const k = transform.k;
+    gLabels.selectAll("g.elabel")
+      .classed("sel", isSel).classed("hl", (l) => l._hl)
+      .classed("dim", (l) => !!((hov && !(l.s === hov || l.t === hov)) ||
+        (st.query && !hov && !(st.hits.indexOf(l.s) >= 0 && st.hits.indexOf(l.t) >= 0))))
+      .style("display", (l) => {
+        const important = l._hl || isSel(l);
+        if (!important && !roomFor(l)) return "none";      // too short for its text: hide instead of overlapping
+        const minK = l.kind === "src" || l.kind === "met" ? 0.95 : 0.6;   // asset edges label once zoomed in
+        return important || (st.show.labels && k >= minK) ? null : "none";
+      });
+    gLinks.selectAll("g.lk").select("path.link").attr("marker-end", markerEnd);
+    refreshActions();
+  }
+
+  // ------------------------------------------------------------------ interaction
+  function selectedLink() {
+    if (!st.sel || st.sel.type !== "link") return null;
+    return st.links.find((l) => l.id === st.sel.id) || null;
+  }
+  function refreshActions() {
+    const l = selectedLink(), k = l ? l.kind : null;
+    const show = k === "rel" || k === "sug";
+    $("actions").classList.toggle("show", show);
+    $("bRepT").style.display = $("bRepS").style.display = $("bDel").style.display = k === "rel" ? "" : "none";
+    $("bAcc").style.display = $("bRej").style.display = k === "sug" ? "" : "none";
+    if (show) $("actWhat").innerHTML = k === "rel"
+      ? `<b>${esc(l.verb || l.pid)}</b> <span>${esc(l.s)} → ${esc(l.t)} · ${esc(l.card || "")}</span>`
+      : `<b>Suggested</b> <span>${esc(l.s)} → ${esc(l.t)} · ${Math.round((l.conf || 0) * 100)}%</span>`;
+  }
+  function setMode(m) {
+    st.mode = m;
+    $("mSelect").classList.toggle("on", m === "select");
+    $("mConnect").classList.toggle("on", m === "connect");
+    $("bRepT").classList.toggle("on", m === "repoint-target");
+    $("bRepS").classList.toggle("on", m === "repoint-source");
+    st.pendingSource = null;
+    rubber.attr("d", null);
+    status({ "select": "Drag nodes · scroll to zoom · click to inspect · double-click to focus",
+             "connect": "Connect: drag from the concept holding the key to the concept it points to (or click both)",
+             "repoint-target": "Repoint: click the new target concept",
+             "repoint-source": "Repoint: click the new source concept" }[m]);
+    applyClasses();
+  }
+  function clickNode(d) {
+    if (!isConcept(d)) {
+      if (st.mode === "select") {
+        st.sel = { type: "node", id: d.id }; applyClasses();
+        status(kindOf(d) === "metric" ? "Metric " + d.label + " on " + d.base
+          : (kindOf(d) === "external" ? "Lineage table " : "Table ") + (d.full || d.id));
+      } else status("Relationships connect concepts, not tables or metrics");
+      return;
+    }
+    if (st.mode === "connect") {
+      if (!st.pendingSource) {
+        st.pendingSource = d.id; applyClasses();
+        status("Connect: now click the concept it points to (the one with the key)");
+        return;
+      }
+      const src = st.pendingSource;
+      setMode("select");
+      send({ type: "connect", source: src, target: d.id });
+      status("Creating relationship " + src + " → " + d.id + " …");
+      return;
+    }
+    if (st.mode === "repoint-target" || st.mode === "repoint-source") {
+      const l = selectedLink();
+      if (l) {
+        send({ type: "repoint", edge: l.pid, end: st.mode === "repoint-target" ? "target" : "source", node: d.id });
+        status("Repointing " + l.pid + " …");
+      }
+      setMode("select");
+      return;
+    }
+    st.sel = { type: "node", id: d.id };
+    applyClasses();
+    send({ type: "select", kind: "node", id: d.id });
+  }
+  function clickLink(l) {
+    if (st.mode !== "select") return;
+    st.sel = { type: "link", id: l.id };
+    applyClasses();
+    if (l.kind === "rel" || l.kind === "sug" || l.kind === "lin")
+      send({ type: "select", kind: "edge", id: l.id, edge_kind: l.kind, pid: l.pid || null, sid: l.sid || null });
+  }
+  function clickBackground() {
+    if (st.mode === "connect" && st.pendingSource) { setMode("connect"); return; }
+    if (st.mode !== "select") return;
+    if (st.sel) { st.sel = null; applyClasses(); send({ type: "select", kind: null, id: null }); }
+  }
+  function hoverNode(id) { st.hoverId = id; applyClasses(); }
+  function hoverLink(l, on) { st.hoverLink = on ? l.id : null; applyClasses(); }
+
+  function nodeAt(x, y) {
+    for (let i = st.nodes.length - 1; i >= 0; i--) {
+      const n = st.nodes[i];
+      if (visibleNode(n) && Math.hypot(x - n.x, y - n.y) <= n.r + 4) return n;
+    }
+    return null;
+  }
+  function dragBehaviour() {
+    return d3.drag()
+      .clickDistance(4)
+      .on("start", function (ev, d) {
+        hideTip();
+        if (st.mode === "connect") { if (isConcept(d)) { st.pendingSource = d.id; applyClasses(); } return; }
+        if (st.mode !== "select") return;
+        d._dragged = false;
+        if (anim) { anim.stop(); anim = null; }
+        d.fx = d.x; d.fy = d.y;
+      })
+      .on("drag", function (ev, d) {
+        if (st.mode === "connect") {
+          if (!isConcept(d)) return;
+          const p0 = circlePoint(d, ev.x, ev.y);
+          rubber.attr("d", `M${p0.x},${p0.y}L${ev.x},${ev.y}`);
+          const over = nodeAt(ev.x, ev.y);
+          st.hits = over && over.id !== d.id && isConcept(over) ? [over.id] : [];
+          applyClasses();
+          return;
+        }
+        if (st.mode !== "select") return;
+        d._dragged = true;
+        d.x = d.fx = ev.x; d.y = d.fy = ev.y;
+        ticked();
+      })
+      .on("end", function (ev, d) {
+        if (st.mode === "connect") {
+          rubber.attr("d", null);
+          const over = nodeAt(ev.x, ev.y);
+          st.hits = [];
+          if (isConcept(d) && over && over.id !== d.id && isConcept(over)) {
+            setMode("select");
+            send({ type: "connect", source: d.id, target: over.id });
+            status("Creating relationship " + d.id + " → " + over.id + " …");
+          } else if (over && over.id === d.id) {
+            status("Connect: now click (or drag to) the concept it points to");
+          } else applyClasses();
+          return;
+        }
+        if (d._dragged) { sendPositions(); applyClasses(); }
+      });
+  }
+
+  // ------------------------------------------------------------------ zoom / view
+  function fitView(animate, only, maxK) {
+    const ns = (only || st.nodes).filter(visibleNode).filter((n) => n.x != null);
+    if (!ns.length) return;
+    const x0 = d3.min(ns, (n) => n.x - n.w / 2), x1 = d3.max(ns, (n) => n.x + n.w / 2);
+    const y0 = d3.min(ns, (n) => n.y - n.r), y1 = d3.max(ns, (n) => n.y + n.r + 18);
+    const box = svg.node().getBoundingClientRect();
+    const W = box.width || 800, H = box.height || 600;
+    const typesW = $("types").offsetWidth || 0;
+    const padL = 44, padR = (W > 640 ? typesW + 24 : 30), padT = 52, padB = 52;
+    const k = Math.max(0.1, Math.min(maxK || 1.6, Math.min((W - padL - padR) / Math.max(1, x1 - x0),
+                                                  (H - padT - padB) / Math.max(1, y1 - y0))));
+    const cx = padL + (W - padL - padR) / 2, cy = padT + (H - padT - padB) / 2;
+    const t = d3.zoomIdentity.translate(cx, cy).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+    (animate ? svg.transition().duration(450) : svg).call(zoom.transform, t);
+  }
+  function focusNode(d) {
+    const ids = new Set([d.id]);
+    st.links.forEach((l) => { if (visibleLink(l) && (l.s === d.id || l.t === d.id)) { ids.add(l.s); ids.add(l.t); } });
+    fitView(true, st.nodes.filter((n) => ids.has(n.id)));
+  }
+  function zoomed(ev) { if (ev.sourceEvent) st.userZoomed = true; transform = ev.transform; root.attr("transform", transform); applyClasses(); }
+
+  // ------------------------------------------------------------------ tooltips
+  function iconSvg(name, color) {
+    return `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="${color}" stroke-width="1.35" ` +
+           `stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+  }
+  function nodeTip(d) {
+    const k = kindOf(d), p = st.pal[k];
+    if (k === "table" || k === "external") {
+      return `<div class="t">${iconSvg("table", p.stroke)}${esc(d.label)}</div><div class="m">${esc(d.full || d.id)}</div>` +
+        `<div class="m" style="margin-top:4px">${k === "table" ? "Source table of a concept" : "Table outside the model, seen in lineage"}</div>`;
+    }
+    if (k === "metric") {
+      let h = `<div class="t">${iconSvg("metric", p.stroke)}${esc(d.label)}</div><div class="m">Metric on ${esc(d.base)}</div>`;
+      if (d.desc) h += `<div style="margin-top:4px">${esc(d.desc)}</div>`;
+      if (d.sql) h += `<div style="margin-top:5px"><code>${esc(d.sql)}</code></div>`;
+      return h;
+    }
+    let h = `<div class="t">${iconSvg("page", p.stroke)}${esc(d.id)}</div><div class="m">${esc(d.table || "")}</div>`;
+    const chips = [];
+    if (d.status === "certified") chips.push(["Certified", "cert"]);
+    chips.push([d.role || "entity", ""]);
+    if (d.rows != null) chips.push([Number(d.rows).toLocaleString() + " rows", ""]);
+    if (d.cols != null) chips.push([d.cols + " columns", ""]);
+    if (d.keys) chips.push([d.keys + " keys", ""]);
+    if (d.measures) chips.push([d.measures + " measures", ""]);
+    if (d.metrics) chips.push([d.metrics + " metrics", ""]);
+    h += `<div class="chips">${chips.map((c) => `<span class="chip ${c[1]}">${esc(c[0])}</span>`).join("")}</div>`;
+    if (d.desc) h += `<div style="margin-top:6px">${esc(d.desc)}</div>`;
+    if (d.columns && d.columns.length) {
+      const icon = { key: "🔑", measure: "Σ", time: "🕒", dimension: "·" };
+      h += `<div class="cols">${d.columns.map((c) => `<div>${icon[c.r] || "·"} ${esc(c.n)}</div>`).join("")}</div>`;
+      if (d.cols > d.columns.length) h += `<div class="m">+ ${d.cols - d.columns.length} more</div>`;
+    }
+    return h + `<div class="m" style="margin-top:5px">Click to inspect · double-click to focus</div>`;
+  }
+  function linkTip(l) {
+    if (l.kind === "rel") {
+      let h = `<div class="t">${esc(l.verb || l.pid)}</div><div class="m">${esc(l.s)} → ${esc(l.t)} · ${esc(l.cardText || l.card)}</div>`;
+      if (l.join) h += `<div style="margin-top:4px"><code>${esc(l.join)}</code></div>`;
+      const meta = [esc(l.pid)];
+      if (l.prov) meta.push("provenance: " + esc(l.prov));
+      if (l.conf != null) meta.push("confidence " + Math.round(l.conf * 100) + "%");
+      return h + `<div class="m" style="margin-top:4px">${meta.join(" · ")}</div>`;
+    }
+    if (l.kind === "sug") {
+      let h = `<div class="t">Suggested relationship</div><div class="m">${esc(l.s)} → ${esc(l.t)} · ${Math.round((l.conf || 0) * 100)}%</div>`;
+      if (l.join) h += `<div style="margin-top:4px"><code>${esc(l.join)}</code></div>`;
+      (l.evidence || []).forEach((e) => { h += `<div class="m">• ${esc(e)}</div>`; });
+      return h + `<div class="m" style="margin-top:4px">Click it, then ✓ Accept or ✕ Reject</div>`;
+    }
+    if (l.kind === "lin") return `<div class="t">Lineage</div><div class="m">${esc(l.s)} feeds ${esc(l.t)}</div>` +
+      `<div>${esc(l.events || 0)} events${l.last ? " · last seen " + esc(l.last) : ""}</div>`;
+    if (l.kind === "src") return `<div class="t">is recorded in</div><div class="m">${esc(l.s)} → ${esc(l.t)}</div>`;
+    return `<div class="t">is derived from</div><div class="m">${esc(l.source.label)} → ${esc(l.t)}</div>`;
+  }
+  function showTip(ev, html) { const t = $("tip"); t.innerHTML = html; t.classList.add("show"); moveTip(ev); }
+  function moveTip(ev) {
+    const t = $("tip"), r = $("stage").getBoundingClientRect();
+    let x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+    if (x + t.offsetWidth > r.width - 6) x = ev.clientX - r.left - t.offsetWidth - 14;
+    if (y + t.offsetHeight > r.height - 6) y = ev.clientY - r.top - t.offsetHeight - 14;
+    t.style.left = Math.max(4, x) + "px"; t.style.top = Math.max(4, y) + "px";
+  }
+  function hideTip() { $("tip").classList.remove("show"); }
+
+  // ------------------------------------------------------------------ filter (highlights matches, dims the rest)
+  function updateHits() {
+    const v = $("q").value.trim().toLowerCase();
+    st.query = v;
+    st.hits = v ? st.nodes.filter((n) => visibleNode(n) && ((n.label || n.id).toLowerCase().indexOf(v) >= 0 ||
+      (n.table || n.full || "").toLowerCase().indexOf(v) >= 0)).map((n) => n.id) : [];
+    if (v) status(st.hits.length + (st.hits.length === 1 ? " match" : " matches") + " for “" + $("q").value.trim() + "”");
+    applyClasses();
+  }
+  function runSearch() {
+    updateHits();
+    if (st.hits.length) {
+      const few = st.hits.length <= 6;
+      fitView(true, st.nodes.filter((n) => (few && st.hits.indexOf(n.id) >= 0) || n.id === st.hits[0]), 1.1);
+    } else if (!st.query) setMode(st.mode);
+  }
+
+  // ------------------------------------------------------------------ export
+  function exportSvgText() {
+    const ns = st.nodes.filter(visibleNode).filter((n) => n.x != null);
+    const pad = 40;
+    const x0 = d3.min(ns, (n) => n.x - n.w / 2) - pad, x1 = d3.max(ns, (n) => n.x + n.w / 2) + pad;
+    const y0 = d3.min(ns, (n) => n.y - n.r) - pad, y1 = d3.max(ns, (n) => n.y + n.r + 18) + pad;
+    const clone = svg.node().cloneNode(true);
+    clone.querySelectorAll(".hitpath").forEach((e) => e.remove());
+    const r = clone.querySelector("#root");
+    r.removeAttribute("transform");
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("viewBox", `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+    clone.setAttribute("width", Math.round(x1 - x0));
+    clone.setAttribute("height", Math.round(y1 - y0));
+    clone.removeAttribute("style");
+    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    bg.setAttribute("x", x0); bg.setAttribute("y", y0); bg.setAttribute("width", x1 - x0); bg.setAttribute("height", y1 - y0);
+    bg.setAttribute("fill", st.bg);
+    clone.insertBefore(bg, r);
+    return { text: new XMLSerializer().serializeToString(clone), w: x1 - x0, h: y1 - y0 };
+  }
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+  function exportSvg() {
+    if (!st.nodes.length) return;
+    download(new Blob([exportSvgText().text], { type: "image/svg+xml" }), "ontology-graph.svg");
+    status("Downloaded ontology-graph.svg");
+  }
+  function exportPng() {
+    if (!st.nodes.length) return;
+    const s = exportSvgText(), scale = Math.min(3, 4000 / Math.max(s.w, s.h)) || 2;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = Math.round(s.w * scale); c.height = Math.round(s.h * scale);
+      const ctx = c.getContext("2d"); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0);
+      c.toBlob((b) => { download(b, "ontology-graph.png"); status("Downloaded ontology-graph.png"); }, "image/png");
+    };
+    img.onerror = () => status("PNG export failed in this browser; use SVG instead");
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s.text);
+  }
+
+  // ------------------------------------------------------------------ init
+  function init() {
+    svg = d3.select("#graph");
+    defs = svg.append("defs");
+    styleEl = defs.append("style");
+    root = svg.append("g").attr("id", "root");
+    gLinks = root.append("g").attr("class", "links");
+    gLabels = root.append("g").attr("class", "labels");
+    gNodes = root.append("g").attr("class", "nodes");
+    rubber = root.append("path").attr("class", "rubber");
+
+    zoom = d3.zoom().scaleExtent([0.1, 3]).on("zoom", zoomed);
+    svg.call(zoom).on("dblclick.zoom", null);
+    svg.on("click", () => clickBackground());
+    svg.on("dblclick", () => fitView(true));
+    sim = d3.forceSimulation().stop();
+
+    $("mSelect").onclick = () => setMode("select");
+    $("mConnect").onclick = () => setMode(st.mode === "connect" ? "select" : "connect");
+    $("bRepT").onclick = () => setMode("repoint-target");
+    $("bRepS").onclick = () => setMode("repoint-source");
+    $("bDel").onclick = () => { const l = selectedLink(); if (l && l.kind === "rel") {
+      send({ type: "delete", edge: l.pid }); status("Deleting " + l.pid + " …"); } };
+    $("bAcc").onclick = () => { const l = selectedLink(); if (l && l.kind === "sug") {
+      send({ type: "accept", sid: l.sid }); status("Accepting suggestion …"); } };
+    $("bRej").onclick = () => { const l = selectedLink(); if (l && l.kind === "sug") {
+      send({ type: "reject", sid: l.sid }); status("Rejecting suggestion …"); } };
+    $("bLayout").onclick = () => relayout(true);
+    $("bFit").onclick = () => fitView(true);
+    $("bIn").onclick = () => svg.transition().duration(200).call(zoom.scaleBy, 1.3);
+    $("bOut").onclick = () => svg.transition().duration(200).call(zoom.scaleBy, 1 / 1.3);
+    $("bFull").onclick = () => {
+      const w = $("wrap");
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (w.requestFullscreen) w.requestFullscreen().catch(() => status("Full screen is not available here"));
+    };
+    document.addEventListener("fullscreenchange", () => {
+      $("wrap").style.height = document.fullscreenElement ? "100vh" : st.height + "px";
+      setTimeout(() => fitView(true), 120);
+    });
+    $("bSvg").onclick = exportSvg;
+    $("bPng").onclick = exportPng;
+    $("showAll").onclick = () => { Object.keys(st.show).forEach((k) => { st.show[k] = true; }); buildTypes(); onVisibility(); fitView(true); };
+    $("q").oninput = runSearch;
+    document.addEventListener("keydown", (ev) => {
+      if (ev.target.tagName === "INPUT") {
+        if (ev.key === "Escape") { ev.target.value = ""; runSearch(); ev.target.blur(); }
+        return;
+      }
+      if (ev.key === "Escape") { setMode("select"); st.sel = null; applyClasses(); }
+      else if (ev.key === "Delete" || ev.key === "Backspace") $("bDel").click();
+      else if (ev.key === "c" || ev.key === "C") $("mConnect").click();
+      else if (ev.key === "f" || ev.key === "F") fitView(true);
+      else if (ev.key === "l" || ev.key === "L") relayout(true);
+      else if (ev.key === "/") { ev.preventDefault(); $("q").focus(); }
+    });
+    // the frame is often sized after the first render: fit again until the user zooms or pans
+    let lastW = 0, lastH = 0;
+    new ResizeObserver(() => {
+      const r = $("stage").getBoundingClientRect();
+      if (Math.abs(r.width - lastW) < 2 && Math.abs(r.height - lastH) < 2) return;
+      lastW = r.width; lastH = r.height;
+      if (st.userZoomed || !st.nodes.length) return;
+      if (anim) st.refit = true; else fitView(false);    // mid-glide positions are not the final ones
+    }).observe($("stage"));
+    window.__graph = st;
+    window.__sim = () => sim;
+    window.__exportSvg = () => exportSvgText().text;
+    setMode("select");
+  }
+
+  // ------------------------------------------------------------------ render (every Streamlit rerun)
+  function render(args, theme) {
+    st.height = args.height || 640;
+    const dark = theme && (theme.base === "dark" || theme.base === "light") ? theme.base === "dark" : !!args.dark;
+    document.body.classList.toggle("dark", dark);
+    $("wrap").style.height = (document.fullscreenElement ? window.innerHeight : st.height) + "px";
+    post("streamlit:setFrameHeight", { height: st.height + 2 });
+    if (!svg) init();
+    $("title").textContent = args.title || "Ontology";
+    const sig = JSON.stringify([dark, theme || null]);
+    if (sig !== st.themeSig || !styleEl.text()) {
+      st.themeSig = sig; st.dark = dark; st.pal = dark ? PAL.dark : PAL.light;
+      st.bg = theme && /^#[0-9a-f]{3,8}$/i.test(theme.backgroundColor || "") ? theme.backgroundColor : (dark ? "#1f272d" : "#ffffff");
+      document.body.style.setProperty("--bg", st.bg);
+      styleEl.text(svgCss()); buildMarkers();
+    }
+    const g = args.graph || { nodes: [], links: [] }, pos = args.positions || {};
+
+    const next = new Map();
+    let missing = 0;
+    (g.nodes || []).forEach((raw) => {
+      const old = st.byId.get(raw.id);
+      const n = old || {};
+      Object.keys(n).forEach((k) => { if (!/^(x|y|vx|vy|fx|fy|index|_.*)$/.test(k)) delete n[k]; });
+      Object.assign(n, raw);
+      if (!old) {
+        const p = pos[raw.id];
+        if (p && isFinite(p.x) && isFinite(p.y)) { n.x = n.fx = p.x; n.y = n.fy = p.y; n._placed = true; }
+        else { missing++; n._new = true; }
+      }
+      next.set(raw.id, n);
+    });
+    st.nodes = Array.from(next.values());
+    st.byId = next;
+    st.links = (g.links || []).filter((l) => next.has(l.source) && next.has(l.target))
+      .map((l) => Object.assign({}, l, { s: l.source, t: l.target, source: next.get(l.source), target: next.get(l.target) }));
+    st.nodes.forEach(size);
+    computeOffsets();
+    if (st.first) {        // a model with many metrics opens with them hidden, like People in Unity's checklist
+      const nm = st.nodes.filter((n) => kindOf(n) === "metric").length;
+      st.show.metric = nm <= 30;
+    }
+    buildTypes();
+
+    // new nodes start next to a placed neighbour
+    placeNearNeighbours(st.nodes.filter((n) => n._new));
+    draw();
+    forces();
+    const total = st.nodes.filter(visibleNode).length;
+    missing = st.nodes.filter((n) => n._new && visibleNode(n)).length;
+    // only a model whose concepts have no saved places gets a full layout: tables and metrics that the
+    // D3 / Svelvet diagrams never placed settle around the saved concepts instead of resetting them
+    const concepts = st.nodes.filter(isConcept), unplacedConcepts = concepts.filter((n) => n._new).length;
+    if (st.first && total) {
+      st.first = false;
+      if (unplacedConcepts > concepts.length / 2) { st.nodes.forEach((n) => { n._new = false; }); relayout(true, true); }
+      else if (missing) settleNew(true); else fitView(false);
+    } else if (missing) settleNew();
+    st.nodes.forEach((n) => { n._new = false; });
+
+    const s = args.selected || {};
+    if (s.kind === "node" && next.has(s.id)) st.sel = { type: "node", id: s.id };
+    else if (s.kind === "edge" && st.links.some((l) => l.id === s.id)) st.sel = { type: "link", id: s.id };
+    else if (!s.kind && !(st.sel && st.sel.type === "node" && !isConcept(next.get(st.sel.id) || {}))) st.sel = null;
+    if (st.query) updateHits(); else applyClasses();
+    if (args.message) status(args.message);
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.data && ev.data.type === "streamlit:render") render(ev.data.args || {}, ev.data.theme || null);
+  });
+  post("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script>
+</body>
+</html>

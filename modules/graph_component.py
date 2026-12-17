@@ -1,20 +1,26 @@
 """
 Python side of the editable network diagram.
 
-Two interchangeable front ends take the same arguments and send the same edit events:
-  svelvet (default) — components/ontology_graph_svelvet, built from frontend/svelvet_graph (Svelvet + dagre)
-  d3      (fallback) — components/ontology_graph, the hand-written D3.js diagram
+Three interchangeable front ends take the same arguments and send the same edit events:
+  unity   (default) — components/ontology_graph_unity, a D3.js knowledge graph styled like the graph view of
+                      Databricks Unity Ontology's Ontology Manager: round icon nodes for concepts, their tables and
+                      metrics, thin labelled edges, a Filter box and an asset-type checklist
+  svelvet           — components/ontology_graph_svelvet, built from frontend/svelvet_graph (Svelvet + dagre)
+  d3                — components/ontology_graph, the hand-written D3.js card diagram
 
-Pick one with the NETWORK_DIAGRAM env var (app.yaml) or, per browser tab, with ?diagram=d3 / ?diagram=svelvet
-in the URL. If the Svelvet bundle is missing the D3 diagram is used, so the app never loses its network view.
+Pick one with the NETWORK_DIAGRAM env var (app.yaml) or, per browser tab, with ?diagram=unity / ?diagram=svelvet /
+?diagram=d3 in the URL. If the Svelvet bundle is missing the D3 diagram is used instead of it.
 
 build_graph() turns the ontology into nodes and links for the diagram:
   nodes : classes (coloured by role, with row/column/measure counts and a column preview
           for the tooltip) + external tables seen only in lineage
+          + (assets=True, the unity diagram) each class's source table and each metric
   links : rel  — relationships (forward side of each inverse pair), with cardinality for
                  the crow's-foot ends
           sug  — suggested relationships awaiting accept/reject
           lin  — lineage (table feeds table)
+          src  — (assets=True) class "is recorded in" its source table
+          met  — (assets=True) metric "is derived from" its base class
 
 handle_event() applies an edit sent back by the diagram to the ontology.
 """
@@ -30,23 +36,29 @@ _ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DIR = os.path.join(_ROOT, "ontology_graph")
 _component = components.declare_component("ontology_graph", path=_DIR)
 
+_UNITY_DIR = os.path.join(_ROOT, "ontology_graph_unity")
+_unity_component = components.declare_component("ontology_graph_unity", path=_UNITY_DIR) \
+    if os.path.isfile(os.path.join(_UNITY_DIR, "index.html")) else None
+
 _SVELVET_DIR = os.path.join(_ROOT, "ontology_graph_svelvet")
 _SVELVET_OK = os.path.isfile(os.path.join(_SVELVET_DIR, "index.html")) and \
     os.path.isfile(os.path.join(_SVELVET_DIR, "assets", "graph.js"))
 _svelvet_component = components.declare_component("ontology_graph_svelvet", path=_SVELVET_DIR) \
     if _SVELVET_OK else None
 
-ENGINES = ("svelvet", "d3")
-DEFAULT_ENGINE = "svelvet"
+ENGINES = ("unity", "svelvet", "d3")
+DEFAULT_ENGINE = "unity"
 
 
 def diagram_engine(override: str | None = None) -> str:
-    """The diagram to draw: override (e.g. the ?diagram= URL parameter), else NETWORK_DIAGRAM, else svelvet.
-    Falls back to d3 when the Svelvet bundle is not there."""
+    """The diagram to draw: override (e.g. the ?diagram= URL parameter), else NETWORK_DIAGRAM, else unity.
+    Falls back to d3 when the chosen front end's files are not there."""
     choice = (override or os.environ.get("NETWORK_DIAGRAM") or DEFAULT_ENGINE).strip().lower()
     if choice not in ENGINES:
         choice = DEFAULT_ENGINE
     if choice == "svelvet" and _svelvet_component is None:
+        return "d3"
+    if choice == "unity" and _unity_component is None:
         return "d3"
     return choice
 
@@ -54,6 +66,7 @@ CARD = {"many-to-one": "N:1", "one-to-one": "1:1", "many-to-many": "N:M", "one-t
 CARD_TEXT = {"N:1": "many-to-one", "1:1": "one-to-one", "N:M": "many-to-many"}
 _ROLE_ORDER = {"key": 0, "time": 1, "measure": 2, "dimension": 3}
 MAX_PREVIEW = 14
+MAX_METRIC_NODES = 80
 
 
 def _columns_preview(props: dict) -> list[dict]:
@@ -62,7 +75,8 @@ def _columns_preview(props: dict) -> list[dict]:
     return items[:MAX_PREVIEW]
 
 
-def build_graph(onto: dict) -> dict:
+def build_graph(onto: dict, assets: bool = False) -> dict:
+    """Nodes and links for the diagram. assets=True adds source tables and metrics as their own nodes."""
     classes = onto.get("classes", {})
     metric_count: dict[str, int] = {}
     for m in onto.get("metrics", []):
@@ -79,6 +93,7 @@ def build_graph(onto: dict) -> dict:
             "cols": len(props), "keys": roles.count("key"), "measures": roles.count("measure"),
             "times": roles.count("time"), "metrics": metric_count.get(cid, 0),
             "columns": _columns_preview(props),
+            "status": (c.get("certification") or {}).get("status") or "",
         })
     seen = set()
     ops = onto.get("object_properties", {})
@@ -96,6 +111,7 @@ def build_graph(onto: dict) -> dict:
         links.append({"id": f"rel:{pid}", "source": p["domain"], "target": p["range"], "kind": "rel",
                       "pid": pid, "card": card, "cardText": CARD_TEXT.get(card, p.get("cardinality", "")),
                       "conf": conf, "prov": p.get("provenance"), "join": join,
+                      "verb": p.get("label") or pid,
                       "label": f"{pid} · {card}" + (f" · {conf:.0%}" if conf and conf < 1 else "")})
     for s in onto.get("suggested_relationships", []):
         if s.get("status") != "proposed" or s.get("domain") not in classes or s.get("range") not in classes:
@@ -107,6 +123,24 @@ def build_graph(onto: dict) -> dict:
                       "evidence": [str(e) for e in (s.get("evidence") or [])][:3],
                       "label": f"{fc[0]} → {tc[0]} · {s.get('confidence', 0):.0%}"})
     ext = set()
+    if assets:
+        for cid, c in classes.items():
+            tbl = c.get("source_fqn") or c.get("source_table")
+            if not tbl or tbl in classes:
+                continue
+            if tbl not in ext:
+                ext.add(tbl)
+                nodes.append({"id": tbl, "label": str(tbl).split(".")[-1], "full": tbl, "role": "table"})
+            links.append({"id": f"src:{cid}", "source": cid, "target": tbl, "kind": "src", "label": "is recorded in"})
+        for i, m in enumerate(onto.get("metrics", [])[:MAX_METRIC_NODES]):
+            name = m.get("name")
+            if not name or m.get("base_class") not in classes:
+                continue
+            mid = f"metric:{name}"
+            nodes.append({"id": mid, "label": name, "role": "metric", "desc": (m.get("description") or "")[:280],
+                          "sql": str(m.get("sql") or m.get("expression") or "")[:200], "base": m["base_class"]})
+            links.append({"id": f"met:{i}", "source": mid, "target": m["base_class"], "kind": "met",
+                          "label": "is derived from"})
     for i, e in enumerate(onto.get("lineage", {}).get("tables", [])):
         for side in ("source", "target"):
             nid = e[side]
@@ -123,10 +157,11 @@ def network(onto: dict, height: int = 640, dark: bool = False, message: str | No
             selected: dict | None = None, key: str = "ontology_graph", engine: str | None = None):
     sel = {"kind": (selected or {}).get("kind"), "id": (selected or {}).get("id")}
     eng = diagram_engine(engine)
-    comp = _svelvet_component if eng == "svelvet" else _component
+    comp = {"unity": _unity_component, "svelvet": _svelvet_component}.get(eng) or _component
+    title = (onto.get("ontology") or {}).get("name") or "Ontology"
     # the key carries the engine so switching diagrams never hands one component the other's state
-    return comp(graph=build_graph(onto), positions=onto.get("layout", {}), height=height, dark=dark,
-                message=message, selected=sel, key=f"{key}_{eng}", default=None)
+    return comp(graph=build_graph(onto, assets=eng == "unity"), positions=onto.get("layout", {}), height=height,
+                dark=dark, message=message, selected=sel, title=title, key=f"{key}_{eng}", default=None)
 
 
 def handle_event(onto: dict, evt: dict) -> tuple[str | None, dict | None]:

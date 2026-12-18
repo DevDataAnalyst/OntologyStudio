@@ -42,6 +42,7 @@ from modules import sources as src
 from modules import sapbo_ui
 from modules import rule_engine_ui
 from modules import unity_ui
+from modules import genie_link
 from modules import metric_views as mv
 from modules import mv_builder_ui as mvb
 from modules import workbench_ui as wb
@@ -167,6 +168,7 @@ def cached(key, fn):
 with st.sidebar:
     guide_ui.sidebar_button()
     st.title("🕸️ Ontology Studio")
+    genie_link.sidebar_icon()
     st.header("0 · Source type")
     family = st.radio("Source type", src.FAMILIES, index=0 if ON_DATABRICKS else 1, horizontal=True,
                       key="src_family", label_visibility="collapsed",

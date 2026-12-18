@@ -1,44 +1,34 @@
-"""Small Genie shortcut icon for the app sidebar.
+"""Genie pop-up: a small ✨ icon in the sidebar opens Databricks AI/BI Genie in a dialog on the same page.
 
-The icon opens Databricks AI/BI Genie in a new browser tab:
-  * GENIE_SPACE_ID set  -> that Genie space  (<host>/genie/rooms/<id>)
-  * otherwise           -> the workspace's Genie spaces list (<host>/genie)
+The dialog is a chat over the Genie Conversation API (databricks-sdk `w.genie`): ask a question, see Genie's
+answer, the SQL it wrote and the result table, then ask follow-ups in the same conversation.
 
-The host comes from DATABRICKS_HOST, which the Databricks Apps runtime sets. DATABRICKS_WORKSPACE_ID (or
-GENIE_WORKSPACE_ID) adds ?o=<id> so the link opens the right workspace for people with several.
-Outside Databricks, with no host, the icon is shown greyed out with a tooltip saying why.
+Configuration (app.yaml):
+  * GENIE_SPACE_ID  : the Genie space to talk to. Empty = pick one of the spaces you can see in the dialog.
+  * DATABRICKS_HOST : set by the Databricks Apps runtime; used for the API and the "Open in Databricks" link.
+  * DATABRICKS_WORKSPACE_ID (or GENIE_WORKSPACE_ID): adds ?o=<id> to that link.
+
+Auth: the viewer's forwarded token (on-behalf-of-user) when present, so Genie answers with the viewer's
+permissions. That needs the app's user-authorization scope `dashboards.genie`. Without a forwarded token the
+app's own service principal is used (it then needs CAN RUN on the space).
 """
 from __future__ import annotations
 
 import html
 import os
 import re
+from datetime import timedelta
 
+import pandas as pd
 import streamlit as st
 
-# Genie's lamp-and-sparkle style mark, drawn inline so it needs no asset and follows the theme colour.
-_ICON = (
-    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" '
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    '<path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/>'
-    '<path d="M19 14l.8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8z"/>'
-    '<path d="M5 15l.6 1.4L7 17l-1.4.6L5 19l-.6-1.4L3 17l1.4-.6z"/>'
-    "</svg>"
-)
-
-_CSS = """
-<style>
-.os-genie-row{display:flex;align-items:center;gap:.45rem;margin:-.25rem 0 .35rem 0}
-.os-genie{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;
-  border-radius:8px;border:1px solid rgba(128,128,128,.35);color:var(--primary-color,#ff4b4b) !important;
-  text-decoration:none !important;transition:background .15s,transform .15s}
-.os-genie:hover{background:rgba(128,128,128,.14);transform:translateY(-1px)}
-.os-genie.off{opacity:.4;cursor:not-allowed}
-.os-genie-label{font-size:.8rem;opacity:.7}
-</style>
-"""
+ss = st.session_state
+_TIMEOUT = timedelta(minutes=3)
 
 
+# --------------------------------------------------------------------------- #
+# Links
+# --------------------------------------------------------------------------- #
 def _host() -> str:
     host = (os.getenv("DATABRICKS_HOST") or "").strip().rstrip("/")
     if host and not re.match(r"^https?://", host):
@@ -46,12 +36,16 @@ def _host() -> str:
     return host
 
 
-def genie_url() -> str | None:
-    """URL of the configured Genie space, or the Genie spaces list; None when no workspace host is known."""
+def space_id_env() -> str:
+    return (os.getenv("GENIE_SPACE_ID") or "").strip()
+
+
+def genie_url(space_id: str | None = None) -> str | None:
+    """URL of a Genie space (or the Genie spaces list) in the workspace; None when no host is known."""
     host = _host()
     if not host:
         return None
-    space = (os.getenv("GENIE_SPACE_ID") or "").strip()
+    space = space_id if space_id is not None else space_id_env()
     url = f"{host}/genie/rooms/{space}" if space else f"{host}/genie"
     ws = (os.getenv("GENIE_WORKSPACE_ID") or os.getenv("DATABRICKS_WORKSPACE_ID") or "").strip()
     if ws.isdigit():
@@ -59,18 +53,200 @@ def genie_url() -> str | None:
     return url
 
 
-def icon_html(url: str | None) -> str:
-    """HTML for the icon: a link that opens Genie in a new tab, or a greyed-out icon when there is no URL."""
+# --------------------------------------------------------------------------- #
+# Genie API
+# --------------------------------------------------------------------------- #
+def _client():
+    from databricks.sdk import WorkspaceClient
+
+    token = None
+    try:
+        token = st.context.headers.get("X-Forwarded-Access-Token")
+    except Exception:  # noqa: BLE001
+        pass
+    if token and _host():
+        return WorkspaceClient(host=_host(), token=token, auth_type="pat")
+    return WorkspaceClient()
+
+
+def list_spaces(w) -> list[tuple[str, str]]:
+    """(space_id, title) for every Genie space the caller can see."""
+    out, token = [], None
+    for _ in range(20):
+        resp = w.genie.list_spaces(page_size=100, page_token=token)
+        out += [(s.space_id, s.title or s.space_id) for s in (resp.spaces or [])]
+        token = getattr(resp, "next_page_token", None)
+        if not token:
+            break
+    return sorted(out, key=lambda t: t[1].lower())
+
+
+def result_frame(statement_response) -> pd.DataFrame | None:
+    """Turn a Statement Execution response into a DataFrame (None when there is no result)."""
+    if statement_response is None:
+        return None
+    cols = []
+    manifest = getattr(statement_response, "manifest", None)
+    schema = getattr(manifest, "schema", None) if manifest else None
+    if schema and getattr(schema, "columns", None):
+        cols = [c.name for c in schema.columns]
+    result = getattr(statement_response, "result", None)
+    rows = (getattr(result, "data_array", None) or []) if result else []
+    if not cols and not rows:
+        return None
+    if not cols:
+        cols = [f"col_{i + 1}" for i in range(len(rows[0]))]
+    df = pd.DataFrame(rows, columns=cols)
+    for c in df.columns:                       # the API returns every value as a string
+        conv = pd.to_numeric(df[c], errors="coerce")
+        if conv.notna().sum() == df[c].notna().sum():
+            df[c] = conv
+    return df
+
+
+def parse_message(msg) -> dict:
+    """Pull the parts the dialog shows out of a GenieMessage."""
+    out = {"text": [], "sql": None, "sql_title": None, "attachment_id": None, "suggested": [], "error": None}
+    status = str(getattr(msg, "status", "") or "")
+    err = getattr(msg, "error", None)
+    if err or status.endswith("FAILED") or status.endswith("CANCELLED"):
+        out["error"] = (getattr(err, "error", None) or str(err)) if err else f"Genie stopped with status {status}."
+    for a in getattr(msg, "attachments", None) or []:
+        if getattr(a, "text", None) and a.text.content:
+            out["text"].append(a.text.content)
+        q = getattr(a, "query", None)
+        if q and q.query and not out["sql"]:
+            out["sql"], out["sql_title"] = q.query, q.title or q.description
+            out["attachment_id"] = a.attachment_id
+            if q.description and q.description not in out["text"]:
+                out["text"].append(q.description)
+        sq = getattr(a, "suggested_questions", None)
+        if sq and getattr(sq, "questions", None):
+            out["suggested"] += list(sq.questions)
+    return out
+
+
+def ask(w, space_id: str, conversation_id: str | None, question: str) -> tuple[str, dict]:
+    """Send a question (new conversation or follow-up); return (conversation_id, turn)."""
+    if conversation_id:
+        msg = w.genie.create_message_and_wait(space_id, conversation_id, question, timeout=_TIMEOUT)
+    else:
+        msg = w.genie.start_conversation_and_wait(space_id, question, timeout=_TIMEOUT)
+    conv = msg.conversation_id or conversation_id
+    turn = {"question": question, **parse_message(msg), "df": None}
+    if turn["attachment_id"] and not turn["error"]:
+        try:
+            res = w.genie.get_message_attachment_query_result(space_id, conv, msg.message_id or msg.id,
+                                                              turn["attachment_id"])
+            turn["df"] = result_frame(res.statement_response)
+        except Exception as e:  # noqa: BLE001
+            turn["text"].append(f"(Could not load the result table: {e})")
+    return conv, turn
+
+
+# --------------------------------------------------------------------------- #
+# UI
+# --------------------------------------------------------------------------- #
+def _chat_state(space_id: str) -> dict:
+    chats = ss.setdefault("genie_chats", {})
+    return chats.setdefault(space_id, {"conversation_id": None, "turns": []})
+
+
+def _render_turn(turn: dict) -> None:
+    with st.chat_message("user"):
+        st.markdown(turn["question"])
+    with st.chat_message("assistant", avatar="✨"):
+        if turn.get("error"):
+            st.error(turn["error"])
+        for t in turn.get("text") or []:
+            st.markdown(t)
+        if turn.get("df") is not None:
+            st.dataframe(turn["df"], use_container_width=True, hide_index=True)
+        if turn.get("sql"):
+            with st.expander("Show the SQL Genie ran"):
+                st.code(turn["sql"], language="sql")
+        if not (turn.get("error") or turn.get("text") or turn.get("sql")):
+            st.caption("Genie returned no answer for this question.")
+
+
+def _space_picker(w) -> str | None:
+    env = space_id_env()
+    if env:
+        return env
+    try:
+        spaces = ss.get("genie_spaces")
+        if spaces is None:
+            spaces = ss["genie_spaces"] = list_spaces(w)
+    except Exception as e:  # noqa: BLE001
+        st.error(f"Could not list Genie spaces: {e}")
+        return None
+    if not spaces:
+        st.info("You can't see any Genie spaces yet. Create one in Databricks, or set `GENIE_SPACE_ID` in app.yaml.")
+        return None
+    ids = [s for s, _ in spaces]
+    names = dict(spaces)
+    return st.selectbox("Genie space", ids, format_func=names.get, key="genie_space_pick")
+
+
+@st.dialog("✨ Genie", width="large")
+def _show_genie() -> None:
+    if not _host() and not os.getenv("DATABRICKS_CONFIG_PROFILE"):
+        st.info("Genie is available when the app runs in Databricks Apps.")
+        return
+    try:
+        w = _client()
+    except Exception as e:  # noqa: BLE001
+        st.error(f"Could not connect to Databricks: {e}")
+        return
+    space_id = _space_picker(w)
+    if not space_id:
+        return
+    chat = _chat_state(space_id)
+
+    top_l, top_r = st.columns([3, 1])
+    url = genie_url(space_id)
     if url:
-        tip = "Open the Genie space" if os.getenv("GENIE_SPACE_ID") else "Open Genie"
-        return (f'<a class="os-genie" href="{html.escape(url, quote=True)}" target="_blank" '
-                f'rel="noopener noreferrer" title="{tip}" aria-label="{tip}">{_ICON}</a>')
-    tip = "Genie opens from the app once it runs in Databricks Apps (DATABRICKS_HOST is not set)"
-    return f'<span class="os-genie off" title="{tip}" aria-label="{tip}">{_ICON}</span>'
+        top_l.markdown(f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                       "Open this space in Databricks ↗</a>", unsafe_allow_html=True)
+    if top_r.button("New chat", key="genie_new_chat", use_container_width=True, disabled=not chat["turns"]):
+        chat["conversation_id"], chat["turns"] = None, []
+
+    for turn in chat["turns"]:
+        _render_turn(turn)
+    if not chat["turns"]:
+        st.caption("Ask a question about your data in plain words. Genie answers with text, the SQL it wrote "
+                   "and the result. Follow-up questions keep the context.")
+
+    suggested = chat["turns"][-1].get("suggested", []) if chat["turns"] else []
+    picked = None
+    if suggested:
+        cols = st.columns(min(len(suggested), 3))
+        for i, q in enumerate(suggested[:3]):
+            if cols[i].button(q, key=f"genie_sugg_{len(chat['turns'])}_{i}", use_container_width=True):
+                picked = q
+
+    with st.form("genie_ask", clear_on_submit=True, border=False):
+        c1, c2 = st.columns([5, 1])
+        q = c1.text_input("Question", placeholder="e.g. What were total sales by month last year?",
+                          label_visibility="collapsed")
+        sent = c2.form_submit_button("Ask", type="primary", use_container_width=True)
+    question = picked or (q.strip() if sent else "")
+    if question:
+        with st.spinner("Genie is thinking…"):
+            try:
+                conv, turn = ask(w, space_id, chat["conversation_id"], question)
+                chat["conversation_id"] = conv
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                if "scope" in msg.lower():
+                    msg += ("\n\nAdd the user-authorization scope `dashboards.genie` to the app, then reload the "
+                            "app and consent again.")
+                turn = {"question": question, "error": msg}
+        chat["turns"].append(turn)
+        st.rerun(scope="fragment")
 
 
 def sidebar_icon() -> None:
-    """Render the small Genie shortcut in the sidebar."""
-    url = genie_url()
-    st.markdown(_CSS + '<div class="os-genie-row">' + icon_html(url) + '<span class="os-genie-label">Genie</span></div>',
-                unsafe_allow_html=True)
+    """Small ✨ Genie button in the sidebar; opens Genie in a pop-up on the same page."""
+    if st.button("✨ Genie", key="genie_open", help="Ask Genie about your data in a pop-up"):
+        _show_genie()

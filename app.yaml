@@ -21,8 +21,8 @@ env:
   # (the earlier diagrams, kept as rollbacks). One browser tab can try another with ?diagram=svelvet etc. in the URL.
   - name: NETWORK_DIAGRAM
     value: "unity"
-  # Genie shortcut (small ✨ icon under the sidebar title). Set a Genie space ID to open that space;
-  # leave empty to open the workspace's Genie spaces list.
+  # Genie pop-up (small ✨ Genie button under the sidebar title) chats with this Genie space in a dialog.
+  # Leave empty to pick from the spaces the viewer can see. Needs the user-authorization scope dashboards.genie.
   - name: GENIE_SPACE_ID
     value: ""
   - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE

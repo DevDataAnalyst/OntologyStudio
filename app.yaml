@@ -21,6 +21,10 @@ env:
   # (the earlier diagrams, kept as rollbacks). One browser tab can try another with ?diagram=svelvet etc. in the URL.
   - name: NETWORK_DIAGRAM
     value: "unity"
+  # Genie shortcut (small ✨ icon under the sidebar title). Set a Genie space ID to open that space;
+  # leave empty to open the workspace's Genie spaces list.
+  - name: GENIE_SPACE_ID
+    value: ""
   - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE
     value: "500"
   # Delta table (catalog.schema.table) for Ask traces and feedback (optional; empty = session only)

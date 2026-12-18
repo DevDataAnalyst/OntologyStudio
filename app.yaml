@@ -22,7 +22,7 @@ env:
   - name: NETWORK_DIAGRAM
     value: "unity"
   # Genie pop-up (small ✨ Genie button under the sidebar title) chats with this Genie space in a dialog.
-  # Leave empty to pick from the spaces the viewer can see. Needs the user-authorization scope dashboards.genie.
+  # Leave empty to pick from the spaces the viewer can see. Needs the user-authorization scope genie.
   - name: GENIE_SPACE_ID
     value: ""
   - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE

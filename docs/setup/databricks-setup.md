@@ -34,7 +34,7 @@ Two ways to get the code:
    | SQL warehouse | `sql-warehouse` | Can use | **Required.** Runs every SQL statement. The app reads its ID as `SQL_WAREHOUSE_ID`. |
    | Serving endpoint | `serving-endpoint` | Can query | Optional. LLM enrichment and the Ask tab. |
 
-3. Under **User authorization**, add the scopes **`sql`**, **`files`** and **`dashboards.genie`** (for the ✨ Genie pop-up). `files.files` is the old name of `files`, so use `files`. Each user is asked to consent the first time they open the app, and again whenever the scopes change.
+3. Under **User authorization**, add the scopes **`sql`**, **`files`** and **`genie`** (for the ✨ Genie pop-up). `files.files` is the old name of `files`, so use `files`. Each user is asked to consent the first time they open the app, and again whenever the scopes change.
 4. Create the app.
 
 ### Or with the CLI
@@ -51,11 +51,11 @@ Save this as `app.json`, put in your warehouse ID, and run `databricks apps crea
     { "name": "serving-endpoint",
       "serving_endpoint": { "name": "databricks-meta-llama-3-3-70b-instruct", "permission": "CAN_QUERY" } }
   ],
-  "user_api_scopes": ["sql", "files", "dashboards.genie"]
+  "user_api_scopes": ["sql", "files", "genie"]
 }
 ```
 
-To change the scopes later, run `databricks apps update ontology-studio --json '{"user_api_scopes": ["sql", "files", "dashboards.genie"]}'`. Don't send `compute_size` in the same call, because that API refuses it.
+To change the scopes later, run `databricks apps update ontology-studio --json '{"user_api_scopes": ["sql", "files", "genie"]}'`. Don't send `compute_size` in the same call, because that API refuses it.
 
 ---
 

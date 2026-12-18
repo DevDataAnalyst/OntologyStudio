@@ -9,7 +9,7 @@ Configuration (app.yaml):
   * DATABRICKS_WORKSPACE_ID (or GENIE_WORKSPACE_ID): adds ?o=<id> to that link.
 
 Auth: the viewer's forwarded token (on-behalf-of-user) when present, so Genie answers with the viewer's
-permissions. That needs the app's user-authorization scope `dashboards.genie`. Without a forwarded token the
+permissions. That needs the app's user-authorization scope `genie`. Without a forwarded token the
 app's own service principal is used (it then needs CAN RUN on the space).
 """
 from __future__ import annotations
@@ -169,23 +169,66 @@ def _render_turn(turn: dict) -> None:
             st.caption("Genie returned no answer for this question.")
 
 
+def explain_error(err: Exception | str) -> str:
+    """The error plus what to do about it, in plain words."""
+    msg = str(err)
+    low = msg.lower()
+    if "scope" in low:
+        return (msg + "\n\nAdd the user-authorization scope **`genie`** to the app (Compute > Apps > the app > "
+                "Edit > User authorization; `dashboards.genie` is the old name), then reload the app and accept "
+                "the permission prompt again.")
+    if "permission" in low or "403" in low or "forbidden" in low or "not authorized" in low:
+        return msg + "\n\nYou need at least **CAN VIEW** on the Genie space (CAN RUN to ask questions)."
+    if "not enabled" in low or "feature" in low:
+        return msg + "\n\nAI/BI Genie may not be enabled in this workspace. Ask a workspace admin to turn it on."
+    return msg
+
+
+def space_id_from(text: str) -> str:
+    """Accept a bare space ID or a pasted Genie URL (…/genie/rooms/<id>…)."""
+    text = (text or "").strip()
+    m = re.search(r"/genie/rooms/([0-9A-Za-z_-]+)", text)
+    return m.group(1) if m else re.sub(r"[^0-9A-Za-z_-]", "", text)
+
+
 def _space_picker(w) -> str | None:
     env = space_id_env()
     if env:
         return env
-    try:
-        spaces = ss.get("genie_spaces")
-        if spaces is None:
-            spaces = ss["genie_spaces"] = list_spaces(w)
-    except Exception as e:  # noqa: BLE001
-        st.error(f"Could not list Genie spaces: {e}")
-        return None
-    if not spaces:
-        st.info("You can't see any Genie spaces yet. Create one in Databricks, or set `GENIE_SPACE_ID` in app.yaml.")
-        return None
-    ids = [s for s, _ in spaces]
-    names = dict(spaces)
-    return st.selectbox("Genie space", ids, format_func=names.get, key="genie_space_pick")
+    spaces = ss.get("genie_spaces")
+    errors = []
+    if spaces is None:
+        try:
+            spaces = list_spaces(w)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+            try:                                # the app's own identity may be allowed to list them
+                from databricks.sdk import WorkspaceClient
+                spaces = list_spaces(WorkspaceClient())
+            except Exception as e2:  # noqa: BLE001
+                errors.append(e2)
+                spaces = None
+        if spaces is not None:
+            ss["genie_spaces"] = spaces
+    if spaces:
+        ids = [s for s, _ in spaces]
+        names = dict(spaces)
+        return st.selectbox("Genie space", ids, format_func=names.get, key="genie_space_pick")
+
+    if errors:
+        st.warning("Could not list your Genie spaces, so paste the one you want below.")
+        with st.expander("Why the list failed"):
+            st.markdown(explain_error(errors[0]))
+        if st.button("Try listing again", key="genie_relist"):
+            ss.pop("genie_spaces", None)
+            st.rerun(scope="fragment")
+    else:
+        st.info("No Genie spaces are shared with you yet. Paste a space link or ID below, or set "
+                "`GENIE_SPACE_ID` in app.yaml.")
+    raw = st.text_input("Genie space link or ID", key="genie_space_manual",
+                        placeholder="https://<workspace>/genie/rooms/01ef…  or  01ef…",
+                        help="Open the space in Databricks and copy its address; the ID follows /genie/rooms/.")
+    return space_id_from(raw) or None
 
 
 @st.dialog("✨ Genie", width="large")
@@ -237,11 +280,7 @@ def _show_genie() -> None:
                 conv, turn = ask(w, space_id, chat["conversation_id"], question)
                 chat["conversation_id"] = conv
             except Exception as e:  # noqa: BLE001
-                msg = str(e)
-                if "scope" in msg.lower():
-                    msg += ("\n\nAdd the user-authorization scope `dashboards.genie` to the app, then reload the "
-                            "app and consent again.")
-                turn = {"question": question, "error": msg}
+                turn = {"question": question, "error": explain_error(e)}
         chat["turns"].append(turn)
         st.rerun(scope="fragment")
 

@@ -73,3 +73,14 @@ def test_ask_starts_then_follows_up():
     assert conv == "c1" and turn["df"].iloc[0, 0] == 1
     conv2, turn2 = gl.ask(w, "s1", conv, "and more?")
     assert w.genie.calls[-1] == ("follow", "c1", "and more?") and turn2["text"] == ["ok"]
+
+
+def test_space_id_from_url_or_id():
+    assert gl.space_id_from("https://dbc-1.cloud.databricks.com/genie/rooms/01f0abc?o=1") == "01f0abc"
+    assert gl.space_id_from(" 01f0abc ") == "01f0abc"
+    assert gl.space_id_from("") == ""
+
+
+def test_explain_error_hints():
+    assert "`genie`" in gl.explain_error("Provided OAuth token does not have required scopes: genie")
+    assert "CAN VIEW" in gl.explain_error("PERMISSION_DENIED: 403")

@@ -769,11 +769,11 @@ review.py      review queue, promotion, page drafts         telemetry.py traces,
        { "name": "serving-endpoint",
          "serving_endpoint": { "name": "databricks-meta-llama-3-3-70b-instruct", "permission": "CAN_QUERY" } }
      ],
-     "user_api_scopes": ["sql", "files", "dashboards.genie"]
+     "user_api_scopes": ["sql", "files", "genie"]
    }
    ```
 
-   To change scopes later: `databricks apps update ontology-studio --json '{"user_api_scopes": ["sql", "files", "dashboards.genie"]}'` (don't send `compute_size` in the same call; that API refuses it).
+   To change scopes later: `databricks apps update ontology-studio --json '{"user_api_scopes": ["sql", "files", "genie"]}'` (don't send `compute_size` in the same call; that API refuses it).
 
 3. **Review [`app.yaml`](app.yaml).** It holds no workspace IDs: the warehouse comes from the `sql-warehouse` resource (`valueFrom: sql-warehouse`). Don't replace that with a literal ID or a placeholder. Set `TARGET_CATALOG` / `TARGET_SCHEMA` and `ONTOLOGY_STORE` (see [Configuration](#configuration)).
 
@@ -820,7 +820,7 @@ The app runs on [Free Edition](https://docs.databricks.com/aws/en/getting-starte
 | Up to **3 apps** per account | Ontology Studio uses one. |
 | An app **stops 24 hours** after it was started, updated or redeployed | Start it again from **Compute → Apps** (or `databricks apps start ontology-studio`); a redeploy also restarts the 24-hour clock. Saved versions and deployments are in volumes, so nothing is lost. |
 | Serverless Starter Warehouse | Use it as the `sql-warehouse` resource. |
-| User authorization scopes | Use `sql`, `files` and `dashboards.genie` (✨ Genie pop-up) (not the deprecated `files.files`). If writes as the user still fail with *"Provided OAuth token does not have required scopes: files"*, keep **Let the app write the files** ticked in ③: the app's service principal then writes the YAML. |
+| User authorization scopes | Use `sql`, `files` and `genie` (✨ Genie pop-up) (not the deprecated `files.files`). If writes as the user still fail with *"Provided OAuth token does not have required scopes: files"*, keep **Let the app write the files** ticked in ③: the app's service principal then writes the YAML. |
 
 ### Permissions users need
 

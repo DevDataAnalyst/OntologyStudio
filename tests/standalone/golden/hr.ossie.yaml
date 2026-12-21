@@ -1,0 +1,458 @@
+version: 0.3.0.dev0
+name: MyOntology
+datasets:
+- name: Badge
+  source: badges
+  primary_key:
+  - badgeId
+  fields:
+  - name: badgeId
+    expression:
+      sql: badge_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INTEGER
+        required: true
+        unique: true
+        provenance: schema
+  - name: issued
+    expression:
+      sql: issued
+    datatype: DateTime
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: time
+        sql_type: TIMESTAMP
+        required: false
+        provenance: schema
+  - name: emp_id
+    expression:
+      sql: emp_id
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: entity
+      instance_count: 0
+      provenance: schema
+      column_profile:
+        badge_id:
+          sql_type: INTEGER
+          nullable: false
+          primary_key: true
+        emp_id:
+          sql_type: INTEGER
+          nullable: false
+          foreign_key: employees.emp_id
+        issued:
+          sql_type: TIMESTAMP
+          nullable: true
+- name: Department
+  source: departments
+  primary_key:
+  - deptId
+  fields:
+  - name: deptId
+    expression:
+      sql: dept_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INTEGER
+        required: true
+        unique: true
+        provenance: schema
+  - name: deptName
+    expression:
+      sql: dept_name
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: TEXT
+        required: true
+        unique: true
+        provenance: schema
+  - name: region
+    expression:
+      sql: region
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        allowed_values:
+        - East
+        - North
+        - West
+        sql_type: TEXT
+        required: true
+        provenance: schema+profile
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: dimension
+      instance_count: 6
+      provenance: schema
+      column_profile:
+        dept_id:
+          sql_type: INTEGER
+          nullable: false
+          primary_key: true
+          distinct: 6
+          non_null: 6
+          min: 1
+          max: 6
+        dept_name:
+          sql_type: TEXT
+          nullable: false
+          distinct: 6
+          non_null: 6
+        region:
+          sql_type: TEXT
+          nullable: false
+          distinct: 3
+          non_null: 6
+- name: Employee
+  source: employees
+  primary_key:
+  - empId
+  fields:
+  - name: empId
+    expression:
+      sql: emp_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INTEGER
+        required: true
+        unique: true
+        provenance: schema
+  - name: fullName
+    expression:
+      sql: full_name
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: TEXT
+        required: true
+        provenance: schema
+        pii: person_name
+  - name: grade
+    expression:
+      sql: grade
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        allowed_values:
+        - A
+        - B
+        - C
+        sql_type: TEXT
+        required: false
+        provenance: schema+profile
+  - name: salary
+    expression:
+      sql: salary
+    datatype: Float
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: measure
+        aggregation: SUM
+        sql_type: REAL
+        required: false
+        provenance: schema
+        pii: financial
+  - name: hiredOn
+    expression:
+      sql: hired_on
+    datatype: Date
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: time
+        sql_type: DATE
+        required: false
+        provenance: schema
+        date_format: YYYY-MM-DD
+  - name: manager_id
+    expression:
+      sql: manager_id
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  - name: dept_id
+    expression:
+      sql: dept_id
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  metrics:
+  - name: employee_count
+    expression:
+      sql: COUNT(1)
+    description: Number of employee records
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        base_class: Employee
+        provenance: heuristic
+  - name: sum_salary
+    expression:
+      sql: SUM(salary)
+    description: Sum of salary
+    ai_context:
+      synonyms:
+      - salary
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        base_class: Employee
+        provenance: heuristic
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: fact
+      instance_count: 40
+      provenance: schema
+      column_profile:
+        emp_id:
+          sql_type: INTEGER
+          nullable: false
+          primary_key: true
+          distinct: 40
+          non_null: 40
+          min: 1
+          max: 40
+        full_name:
+          sql_type: TEXT
+          nullable: false
+          distinct: 40
+          non_null: 40
+        grade:
+          sql_type: TEXT
+          nullable: true
+          distinct: 3
+          non_null: 40
+        salary:
+          sql_type: REAL
+          nullable: true
+          distinct: 40
+          non_null: 40
+        hired_on:
+          sql_type: DATE
+          nullable: true
+          distinct: 1
+          non_null: 40
+          min: '2020-01-01'
+          max: '2020-01-01'
+        dept_id:
+          sql_type: INTEGER
+          nullable: false
+          foreign_key: departments.dept_id
+          distinct: 6
+          non_null: 40
+          min: 1
+          max: 6
+        manager_id:
+          sql_type: INTEGER
+          nullable: true
+          foreign_key: employees.emp_id
+          distinct: 1
+          non_null: 39
+          min: 1
+          max: 1
+- name: Project
+  source: projects
+  primary_key:
+  - projectId
+  fields:
+  - name: projectId
+    expression:
+      sql: project_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INTEGER
+        required: true
+        unique: true
+        provenance: schema
+  - name: title
+    expression:
+      sql: title
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: TEXT
+        required: true
+        provenance: schema
+  - name: budget
+    expression:
+      sql: budget
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: measure
+        aggregation: SUM
+        sql_type: NUMERIC
+        required: false
+        provenance: schema
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: entity
+      instance_count: 0
+      provenance: schema
+      column_profile:
+        project_id:
+          sql_type: INTEGER
+          nullable: false
+          primary_key: true
+        title:
+          sql_type: TEXT
+          nullable: false
+        budget:
+          sql_type: NUMERIC
+          nullable: true
+- name: Emp
+  source: v_emp
+  fields:
+  - name: fullName
+    expression:
+      sql: full_name
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: TEXT
+        required: false
+        provenance: schema
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: entity
+      provenance: schema
+      source_kind: view
+      column_profile:
+        full_name:
+          sql_type: TEXT
+          nullable: true
+- name: employee_projects
+  source: employee_projects
+  description: Junction table behind projectHasEmployees (Project ↔ Employee)
+  fields:
+  - name: project_id
+    expression:
+      sql: project_id
+  - name: emp_id
+    expression:
+      sql: emp_id
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: bridge
+relationships:
+- name: hasEmployee
+  from: Badge
+  to: Employee
+  from_columns:
+  - emp_id
+  to_columns:
+  - empId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: one-to-one
+      inverse: hasBadge
+      provenance: schema
+      required: true
+- name: hasManager
+  from: Employee
+  to: Employee
+  from_columns:
+  - manager_id
+  to_columns:
+  - empId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: managerOf
+      provenance: schema
+- name: hasDepartment
+  from: Employee
+  to: Department
+  from_columns:
+  - dept_id
+  to_columns:
+  - deptId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: hasEmployees
+      provenance: schema
+      required: true
+- name: employee_projects_to_Project
+  from: employee_projects
+  to: Project
+  from_columns:
+  - project_id
+  to_columns:
+  - projectId
+- name: employee_projects_to_Employee
+  from: employee_projects
+  to: Employee
+  from_columns:
+  - emp_id
+  to_columns:
+  - empId
+nonportable_extensions:
+- vendor_name: ONTOLOGY_STUDIO
+  data:
+    ontology:
+      iri: http://example.org/ontology/myontology#
+      prefix: ex
+      version: 1.0.0
+      generated_by: sql2ontology
+    value_meanings:
+    - class: Employee
+      property: grade
+      column: employees.grade
+      values:
+        A: ''
+        B: ''
+        C: ''
+      provenance: profile

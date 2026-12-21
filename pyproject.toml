@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ontostudio"
+version = "0.1.0"
+description = "Ontology Studio, standalone: scan a warehouse, edit an Apache Ossie model, deploy it as the platform's own semantic objects"
+readme = "docs/standalone/README.md"
+license = "MIT"
+requires-python = ">=3.11"
+# The engine (ontostudio.core, and the modules/ package it sits on): no UI, web or vendor SDK.
+dependencies = [
+    "pandas>=2.2",
+    "pyyaml>=6.0",
+    "sqlglot>=27.0",
+    "jsonschema>=4.18",
+    "rdflib>=7.0",
+    "pypdf>=4.0",
+]
+
+[project.optional-dependencies]
+# Unity Catalog connector and the Databricks compiler's live SQL (imported only when used)
+databricks = ["databricks-sql-connector>=3.4", "databricks-sdk>=0.30"]
+# REST API, job queue, worker, sign-in
+service = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "sqlalchemy>=2.0", "psycopg[binary]>=3.2",
+           "pyjwt[crypto]>=2.8", "httpx>=0.27"]
+# The original Streamlit app (app.py) on Databricks Apps
+streamlit = ["streamlit>=1.56", "databricks-sdk>=0.30", "databricks-sql-connector>=3.4"]
+dev = ["pytest>=8", "httpx>=0.27", "cryptography>=42"]
+
+[project.scripts]
+ontostudio = "ontostudio.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ontostudio*", "modules*"]
+
+[tool.setuptools.package-data]
+"modules.ossie" = ["schemas/*"]
+"modules.rules" = ["*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

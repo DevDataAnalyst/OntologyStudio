@@ -154,6 +154,7 @@ def enrich(onto: dict, docs: dict[str, str] | None = None, batch_size: int = 25,
     names = [c for c in classes or onto["classes"] if c in onto["classes"]]
     docs_text = _docs_block(docs or {})
     batches = [names[i:i + batch_size] for i in range(0, len(names), batch_size)] or [[]]
+    totals = {"merged": 0, "proven": 0, "held": 0}
     for n, batch in enumerate(batches, 1):
         if progress:
             progress(n / len(batches), f"Enriching batch {n}/{len(batches)}")
@@ -166,7 +167,9 @@ def enrich(onto: dict, docs: dict[str, str] | None = None, batch_size: int = 25,
                                      "Answer again with ONLY valid JSON in the required shape; escape double quotes "
                                      "inside strings.", max_tokens=6000, endpoint=endpoint, cache=True),
                                 SECTIONS)
-        _merge(onto, result, docs or {})
+        for k, v in _merge(onto, result, docs or {}).items():
+            totals[k] += v
+    onto.setdefault("ontology", {})["last_enrichment"] = totals
     return refresh_index(onto)
 
 
@@ -190,13 +193,13 @@ def _fill(target: dict, src: dict, names: tuple = (), comment: str | None = None
             target["description"] == comment and lacks_description(target, *names))):
         target["description"] = src["description"]
         changed = True
-        if isinstance(src.get("evidence"), dict):
-            target["evidence"] = src["evidence"]
     if src.get("synonyms"):
         syn = sorted({*target.get("synonyms", []), *[str(x).lower() for x in src["synonyms"]]})
         if syn != sorted(target.get("synonyms", [])):
             target["synonyms"] = syn
             changed = True
+    if changed and isinstance(src.get("evidence"), dict):
+        target["evidence"] = src["evidence"]
     if changed and src.get("provenance") and "provenance" in target:
         if src["provenance"] not in str(target["provenance"]):
             target["provenance"] = f'{target["provenance"]}+{src["provenance"]}'
@@ -307,5 +310,4 @@ def _merge(onto: dict, r: dict, docs: dict[str, str] | None = None, check: bool 
         if merge_one(onto, kind, target, src):
             counts["merged"] += 1
             counts["proven"] += bool(isinstance(src.get("evidence"), dict))
-    onto.setdefault("ontology", {})["last_enrichment"] = counts
     return counts

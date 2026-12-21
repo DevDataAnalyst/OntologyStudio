@@ -26,3 +26,4 @@ dist/
 # Standalone edition: package metadata and local data (database, model store)
 *.egg-info/
 /data/
+*.tsbuildinfo

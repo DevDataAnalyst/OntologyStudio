@@ -446,7 +446,8 @@ def _experts(onto):
 # =========================================================================== #
 TYPE_LABEL = {"popular-snippet": "🔥 Popular snippet", "conflict": "⚖️ Conflicting definitions",
               "uncertified": "📝 Needs certification", "negative-feedback": "👎 Feedback hotspot",
-              "knowledge-gap": "🕳️ Knowledge gap", "unassigned": "🗂️ No domain", "lint": "🧹 Model check"}
+              "knowledge-gap": "🕳️ Knowledge gap", "unassigned": "🗂️ No domain", "lint": "🧹 Model check",
+              "held": "🔒 Unproven AI proposal"}
 REVIEW_MODES = ["✅ Review queue", "🧭 Modeling worklist"]
 
 
@@ -532,6 +533,14 @@ def _review_actions(onto, it):
             _commit(onto, "Domains suggested")
     elif it["type"] == "lint":
         cols[0].caption(it.get("fix") or "")
+    elif it["type"] == "held":
+        from . import grounding
+        if it["kind"] in ("metric", "rule") and (it["item"].get("sql") or it["item"].get("sql_hint")):
+            st.code(it["item"].get("sql") or it["item"].get("sql_hint"), language="sql")
+        if cols[0].button("✅ Accept as reviewed", key=f"acc_{k}", type="primary",
+                          help="Adds it to the model, marked as approved by you rather than proven by a document."):
+            done = grounding.accept(onto, it["held"], current_user())
+            _commit(onto, f"Accepted the {done}" if done else "Already handled")
     if cols[-1].button("Dismiss", key=f"dis_{k}"):
         rv.dismiss(onto, k)
         _commit(onto, "Dismissed")

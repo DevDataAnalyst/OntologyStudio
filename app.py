@@ -41,6 +41,7 @@ from modules import lifecycle_ui as lc, semantics, store, theme
 from modules import sources as src
 from modules import sapbo_ui
 from modules import rule_engine_ui
+from modules import export_ui
 from modules import unity_ui
 from modules import genie_link
 from modules import metric_views as mv
@@ -438,9 +439,20 @@ def build():
             onto = llm_enrich(onto, docs, progress=lambda f, m: bar.progress(0.8 + 0.2 * f, m))
         except Exception as e:  # noqa: BLE001
             onto.setdefault("warnings", []).append(f"LLM enrichment skipped: {e}")
+        else:
+            onto.setdefault("warnings", []).extend(enrichment_notes(onto))
     refresh_index(onto)
     status_area.empty()
     return onto
+
+
+def enrichment_notes(o: dict) -> list[str]:
+    """One line on what the evidence check did with the LLM's proposals."""
+    c = (o.get("ontology") or {}).get("last_enrichment") or {}
+    if not c.get("held"):
+        return []
+    return [f"LLM enrichment added {c.get('merged', 0)} item(s), {c.get('proven', 0)} proven by your documents. "
+            f"{c['held']} proposal(s) could not be proven and wait in ✅ Review queue (🔒 Unproven AI proposal)."]
 
 
 def load_ossie(rep: ossie.Report, model_index: int) -> dict:
@@ -459,6 +471,8 @@ def load_ossie(rep: ossie.Report, model_index: int) -> dict:
             new = llm_enrich(new, docs_text, progress=lambda f, m: bar.progress(f, m))
         except Exception as e:  # noqa: BLE001
             new.setdefault("warnings", []).append(f"LLM enrichment skipped: {e}")
+        else:
+            new.setdefault("warnings", []).extend(enrichment_notes(new))
         status_area.empty()
     three_part = all(str(c.get("source_fqn") or "").count(".") == 2 for c in new["classes"].values())
     ss.runner = {"kind": "uc" if ON_DATABRICKS and three_part else None, "dialect": "databricks"}
@@ -475,6 +489,13 @@ def submit_form_model(doc: dict, file_name: str) -> None:
     ss.onto = refresh_index(new)
     ss.selection, ss.last_nonce, ss.graph_msg = {"kind": None}, None, f"Loaded {file_name} from the form editor"
     ss.graph_key += 1
+
+
+def open_described_model(doc: dict, file_name: str) -> None:
+    """📝 Describe in English: open the generated Ossie model in the studio."""
+    submit_form_model(doc, file_name)
+    ss.ossie_loaded["notes"] = ["Written from a plain-English description."]
+    ss.graph_msg = f"Opened {file_name}, written from your description"
 
 
 def remember_model(path: str | None = None, model: str | None = None) -> None:
@@ -587,7 +608,10 @@ if onto is None:
         ossie_ui.report_view(ss.ossie_report, key="landing")
         st.stop()
     st.title("① Create New Model")
-    land_start, land_form, land_rules = st.tabs(["🏠 Get started", "✏️ YAML form editor", "⚙️ Rule Engine"])
+    land_start, land_desc, land_form, land_rules = st.tabs(["🏠 Get started", "📝 Describe in English",
+                                                            "✏️ YAML form editor", "⚙️ Rule Engine"])
+    with land_desc:
+        export_ui.describe_tab(open_described_model)
     with land_form:
         ossie_form.editor_tab(None, submit_form_model)
     with land_rules:
@@ -629,11 +653,17 @@ wb.readiness_line(onto, ss.get("runner", {}))
 for w in onto.get("warnings", [])[:8]:
     st.warning(w)
 
-(tab_net, tab_lin, tab_home, tab_mgr, tab_dict, tab_form, tab_yaml, tab_ossie, tab_rules, tab_ver, tab_mv, tab_sem,
- tab_know, tab_review, tab_tables, tab_ask, tab_mon) = st.tabs(
+(tab_net, tab_lin, tab_home, tab_mgr, tab_dict, tab_form, tab_yaml, tab_ossie, tab_export, tab_rules, tab_ver,
+ tab_mv, tab_sem, tab_know, tab_review, tab_tables, tab_ask, tab_mon) = st.tabs(
     ["🕸️ Network", "🧬 Lineage", "🏠 Domains", "🧭 Ontology Manager", "📘 Data dictionary", "✏️ YAML form editor",
-     "🧾 Ontology YAML", "🧩 Apache Ossie", "⚙️ Rule Engine", "🕘 Versions", "📐 Metric views", "🧠 Semantic layer",
-     "📚 Knowledge", "✅ Review queue", "🗂️ Tables", "💬 Ask (Text-to-SQL)", "📈 Monitor"])
+     "🧾 Ontology YAML", "🧩 Apache Ossie", "📤 Export", "⚙️ Rule Engine", "🕘 Versions", "📐 Metric views",
+     "🧠 Semantic layer", "📚 Knowledge", "✅ Review queue", "🗂️ Tables", "💬 Ask (Text-to-SQL)", "📈 Monitor"])
+
+# =========================================================================== #
+# Export: loss report, graph files, AI evidence (ideas from Ontology Anything)
+# =========================================================================== #
+with tab_export:
+    export_ui.export_tab(onto)
 
 # =========================================================================== #
 # Rule engine (YAML rules: metadata -> Apache Ossie)

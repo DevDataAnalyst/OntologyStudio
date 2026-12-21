@@ -109,7 +109,8 @@ def worklist_view(onto: dict, runner: dict, uc_runner, on_databricks: bool, comm
         cid = c1.selectbox("Table", [r["class"] for r in rows], key="wl_cls", label_visibility="collapsed")
         if c2.button("✨ Draft with the LLM", disabled=not on_databricks, use_container_width=True,
                      help="Fills empty descriptions (with the grain), column descriptions, synonyms and code meanings "
-                          "for this table from its columns and samples. Nothing a person wrote is overwritten."):
+                          "for this table from its columns and samples. Nothing a person wrote is overwritten. Code meanings, "
+                          "rules and metrics it cannot prove from a document wait in the review queue."):
             from .llm_enrich import enrich
             try:
                 with st.spinner(f"Drafting {cid}…"):
@@ -118,7 +119,9 @@ def worklist_view(onto: dict, runner: dict, uc_runner, on_databricks: bool, comm
                 st.error(f"Draft failed: {str(e)[:300]}")
             else:
                 onto["classes"][cid].pop("new_columns", None)
-                commit(f"Drafted the descriptions of {cid} with the LLM")
+                held = (onto.get("ontology", {}).get("last_enrichment") or {}).get("held", 0)
+                commit(f"Drafted the descriptions of {cid} with the LLM"
+                       + (f"; {held} unproven proposal(s) wait in the review queue" if held else ""))
         if c3.button("Mark new columns reviewed", disabled=not onto["classes"][cid].get("new_columns"),
                      use_container_width=True):
             onto["classes"][cid].pop("new_columns", None)

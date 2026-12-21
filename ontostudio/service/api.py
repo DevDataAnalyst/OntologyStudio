@@ -81,6 +81,10 @@ class EditIn(BaseModel):
     args: dict[str, Any] = {}
 
 
+class OntoIn(BaseModel):
+    onto: dict
+
+
 class TextIn(BaseModel):
     text: str
     file_name: str = "model.ossie.yaml"
@@ -340,6 +344,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     @app.post("/api/validate")
     def validate(body: TextIn, p: Principal = Depends(need("view"))):
         return validate_ossie_text(body.text, body.file_name)
+
+    @app.post("/api/preview")
+    def preview(body: OntoIn, p: Principal = Depends(need("view"))):
+        """The Ossie YAML and validation report for unsaved edits."""
+        refresh_index(body.onto)
+        _, text, notes = to_ossie(body.onto)
+        return {"text": text, "report": validate_ossie_text(text), "notes": notes}
 
     @app.post("/api/import/ossie")
     def import_ossie(body: TextIn, p: Principal = Depends(need("edit"))):

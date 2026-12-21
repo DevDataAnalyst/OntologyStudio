@@ -1,0 +1,44 @@
+# Ontology Studio, standalone: api (with the web app), worker, postgres.
+#   cp .env.example .env    # then fill it in
+#   docker compose up -d --build
+# Open http://localhost:8000 and sign in with the local admin token (first setup) or your identity provider.
+services:
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile }
+    image: ontostudio:local
+    env_file: .env
+    environment:
+      ONTOSTUDIO_DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/studio
+      # the api keeps a small worker of its own for jobs that run as the signed-in user (their token stays in memory)
+      ONTOSTUDIO_INPROCESS_WORKER: "true"
+    ports: ["8000:8000"]
+    volumes: ["models:/data"]
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: unless-stopped
+
+  worker:
+    image: ontostudio:local
+    command: ["ontostudio", "worker"]
+    env_file: .env
+    environment:
+      ONTOSTUDIO_DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD}@postgres:5432/studio
+    volumes: ["models:/data"]
+    depends_on: { api: { condition: service_started }, postgres: { condition: service_healthy } }
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_DB: studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  models: {}
+  pg: {}

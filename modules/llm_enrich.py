@@ -298,8 +298,9 @@ def _merge(onto: dict, r: dict, docs: dict[str, str] | None = None, check: bool 
             keep, reason, ev = grounding.verdict(kind, src, docs)
             if not keep:
                 if merge_one(onto, kind, target, src, dry_run=True):
+                    before = len(onto.get("held") or [])
                     grounding.hold(onto, kind, target, {k: v for k, v in src.items()}, reason)
-                    counts["held"] += 1
+                    counts["held"] += len(onto["held"]) - before      # the same proposal twice is one entry
                 continue
             if ev:
                 src = {**src, "provenance": f"docs/{ev['file']}", "evidence": ev}

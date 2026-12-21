@@ -97,8 +97,9 @@ def test_evidence_kept_when_only_synonyms_change_and_counts_add_up(monkeypatch):
     quote = "A customer is any person or company that has bought from us at least once."
     replies = [{"classes": {"Customer": {"synonyms": ["buyer"], "provenance": "docs/glossary.md", "evidence": quote}}},
                {"metrics": [{"name": "m", "base_class": "Sale", "sql": "SUM(quantity)", "provenance": "llm"}]}]
+    replies.insert(1, {**replies[0], **replies[1]})                         # the same metric proposed twice
     monkeypatch.setattr(llm_enrich, "chat", lambda system, user, **k: json.dumps(replies.pop(0)))
-    llm_enrich.enrich(onto, DOCS, batch_size=3)                              # 6 classes -> 2 batches
+    llm_enrich.enrich(onto, DOCS, batch_size=2)                              # 6 classes -> 3 batches
     assert onto["classes"]["Customer"]["evidence"]["file"] == "glossary.md"
     assert onto["ontology"]["last_enrichment"] == {"merged": 1, "proven": 1, "held": 1}
 

@@ -70,15 +70,11 @@ def locate(quote: str, text: str) -> dict | None:
     """Where `quote` appears in `text`: {"line", "match": "exact" | "fuzzy", "score"}, or None.
     Exact after normalising case, spacing, quotes and markdown; otherwise fuzzy, when at least 90% of the quote's
     words appear in the same order within a window of the document (small OCR or punctuation differences)."""
-    q, t = norm(quote), norm(text)
-    qw = _words(quote)
-    if not q or len(qw) < 1:
+    qw, tw = _words(quote), _words(text)
+    if len(qw) < MIN_QUOTE_WORDS or not tw:          # one or two words prove nothing
         return None
-    if q in t:
+    if f" {' '.join(qw)} " in f" {' '.join(tw)} ":    # whole words only: "customer" is not in "customers"
         return {"line": _line_of(text, qw), "match": "exact", "score": 1.0}
-    tw = _words(text)
-    if len(qw) < MIN_QUOTE_WORDS or not tw:
-        return None
     n, best, at = len(qw), 0.0, -1
     starts = {w for w in qw[:3]}
     for i, w in enumerate(tw):
@@ -129,7 +125,7 @@ def verdict(kind: str, item: dict, docs: dict[str, str] | None) -> tuple[bool, s
         return False, "no_quote", None
     if cited and not docs:
         return False, "unknown_document", None
-    if len(_words(quote)) < 2 and len(norm(quote)) < 8:
+    if len(_words(quote)) < MIN_QUOTE_WORDS:
         return False, "too_short", None
     ev = find(quote, docs, cited)
     if ev:

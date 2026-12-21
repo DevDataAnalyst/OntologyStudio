@@ -10,6 +10,11 @@ repeats the name, which Auto Ontology counts as missing):
   rules                : business rules + SQL hint  (e.g. fiscal year starts 1 July)
   metrics              : KPI name + SQL expression  (e.g. AOV = SUM(subtotal)/COUNT(order))
 Every item it adds carries `provenance`: "docs/<file>" when the docs support it, else "llm".
+
+Evidence check (modules/grounding.py): a "docs/<file>" claim is believed only when the sentence the model quotes
+in "evidence" is found in that file; the item then keeps {file, line, quote}. Code meanings, rules and metrics need
+such a quote; whatever cannot be proven goes to onto["held"] for the ✅ Review queue instead of into the model.
+Answers are cached by a hash of the prompt (modules/llm_cache.py), so a second run on the same input is free.
 """
 from __future__ import annotations
 
@@ -30,6 +35,9 @@ Rules:
 - Use only the class, property and column names you were given. Never invent tables or columns.
 - Prefer facts from the documents. Set "provenance" to "docs/<file name>" when a document \
 supports an item, otherwise "llm".
+- Whenever provenance is "docs/<file name>", put in "evidence" the exact sentence or table row from that \
+document that supports the item, copied word for word (at most 200 characters). Items without a quote that \
+can be found in the document are not used. Code meanings, rules and metrics are only used with such a quote.
 - Synonyms are business words people would type in a question (3-8 per item, lower case).
 - Class descriptions: one or two sentences of business meaning that say what one row is (the grain, e.g. "One \
 row per order line") and which population it covers. Use the sample values as evidence; do not speculate.
@@ -40,28 +48,36 @@ say so at the start of its description.
 - Rules and metrics need valid SQL fragments using the given source table/column names.
 - Only add value meanings for the coded columns listed under "coded_columns".
 - Respond with ONLY JSON, no prose and no markdown fences, in exactly this shape:
-{"classes": {"<Class>": {"description": "...", "synonyms": ["..."], "provenance": "..."}},
- "data_properties": {"<Class>.<property>": {"description": "...", "synonyms": ["..."], "provenance": "..."}},
+{"classes": {"<Class>": {"description": "...", "synonyms": ["..."], "provenance": "...", "evidence": "..."}},
+ "data_properties": {"<Class>.<property>": {"description": "...", "synonyms": ["..."], "provenance": "...", "evidence": "..."}},
  "object_properties": {"<property>": {"description": "..."}},
- "value_meanings": [{"class": "<Class>", "property": "<property>", "values": {"<code>": "<meaning>"}, "provenance": "..."}],
- "rules": [{"name": "snake_case", "description": "...", "applies_to": ["<Class>"], "sql_hint": "...", "synonyms": ["..."], "provenance": "..."}],
- "metrics": [{"name": "snake_case", "description": "...", "base_class": "<Class>", "sql": "...", "synonyms": ["..."], "provenance": "..."}]}"""
+ "value_meanings": [{"class": "<Class>", "property": "<property>", "values": {"<code>": "<meaning>"}, "provenance": "...", "evidence": "..."}],
+ "rules": [{"name": "snake_case", "description": "...", "applies_to": ["<Class>"], "sql_hint": "...", "synonyms": ["..."], "provenance": "...", "evidence": "..."}],
+ "metrics": [{"name": "snake_case", "description": "...", "base_class": "<Class>", "sql": "...", "synonyms": ["..."], "provenance": "...", "evidence": "..."}]}"""
 
 
 # --------------------------------------------------------------------------- #
 # Model call
 # --------------------------------------------------------------------------- #
-def chat(system: str, user: str, max_tokens: int = 4000, endpoint: str | None = None) -> str:
-    from databricks.sdk import WorkspaceClient
-    from databricks.sdk.service.serving import ChatMessage, ChatMessageRole
+def chat(system: str, user: str, max_tokens: int = 4000, endpoint: str | None = None,
+         cache: bool = False) -> str:
+    """One call to the Foundation Model endpoint. `cache=True` answers repeated prompts from modules/llm_cache."""
+    def call() -> str:
+        from databricks.sdk import WorkspaceClient
+        from databricks.sdk.service.serving import ChatMessage, ChatMessageRole
 
-    resp = WorkspaceClient().serving_endpoints.query(
-        name=endpoint or FM_ENDPOINT,
-        messages=[ChatMessage(role=ChatMessageRole.SYSTEM, content=system),
-                  ChatMessage(role=ChatMessageRole.USER, content=user)],
-        max_tokens=max_tokens, temperature=0,
-    )
-    return resp.choices[0].message.content.strip()
+        resp = WorkspaceClient().serving_endpoints.query(
+            name=endpoint or FM_ENDPOINT,
+            messages=[ChatMessage(role=ChatMessageRole.SYSTEM, content=system),
+                      ChatMessage(role=ChatMessageRole.USER, content=user)],
+            max_tokens=max_tokens, temperature=0,
+        )
+        return resp.choices[0].message.content.strip()
+
+    if not cache:
+        return call()
+    from . import llm_cache
+    return llm_cache.cached_call(endpoint or FM_ENDPOINT, system, user, max_tokens, call)
 
 
 SECTIONS = ("classes", "data_properties", "object_properties", "value_meanings", "rules", "metrics")
@@ -144,12 +160,13 @@ def enrich(onto: dict, docs: dict[str, str] | None = None, batch_size: int = 25,
         user = (f"ONTOLOGY:\n{json.dumps(_compact(onto, batch), default=str)}\n\n"
                 f"DOCUMENTS:\n{docs_text or '(none provided)'}")
         try:
-            result = parse_json(chat(SYSTEM_PROMPT, user, max_tokens=6000, endpoint=endpoint), SECTIONS)
+            result = parse_json(chat(SYSTEM_PROMPT, user, max_tokens=6000, endpoint=endpoint, cache=True), SECTIONS)
         except ValueError as e:                       # unreadable JSON: ask once more, saying what was wrong
             result = parse_json(chat(SYSTEM_PROMPT, f"{user}\n\nYour previous answer was not valid JSON ({e}). "
                                      "Answer again with ONLY valid JSON in the required shape; escape double quotes "
-                                     "inside strings.", max_tokens=6000, endpoint=endpoint), SECTIONS)
-        _merge(onto, result)
+                                     "inside strings.", max_tokens=6000, endpoint=endpoint, cache=True),
+                                SECTIONS)
+        _merge(onto, result, docs or {})
     return refresh_index(onto)
 
 
@@ -162,54 +179,133 @@ def lacks_description(item: dict, *names) -> bool:
     return not d or any(d == bare(n) for n in names if n)
 
 
-def _merge(onto: dict, r: dict) -> None:
-    classes, ops = onto["classes"], onto["object_properties"]
+def _fill(target: dict, src: dict, names: tuple = (), comment: str | None = None) -> bool:
+    """Synonyms always; the description when there is none, or when it is a database comment that only
+    repeats the name (`comment` is the source comment it was copied from), never what a person wrote.
+    Returns whether anything changed."""
+    if not src:
+        return False
+    changed = False
+    if src.get("description") and (not target.get("description") or (
+            target["description"] == comment and lacks_description(target, *names))):
+        target["description"] = src["description"]
+        changed = True
+        if isinstance(src.get("evidence"), dict):
+            target["evidence"] = src["evidence"]
+    if src.get("synonyms"):
+        syn = sorted({*target.get("synonyms", []), *[str(x).lower() for x in src["synonyms"]]})
+        if syn != sorted(target.get("synonyms", [])):
+            target["synonyms"] = syn
+            changed = True
+    if changed and src.get("provenance") and "provenance" in target:
+        if src["provenance"] not in str(target["provenance"]):
+            target["provenance"] = f'{target["provenance"]}+{src["provenance"]}'
+    return changed
 
-    def fill(target: dict, src: dict, names: tuple = (), comment: str | None = None):
-        """Synonyms always; the description when there is none, or when it is a database comment that only
-        repeats the name (`comment` is the source comment it was copied from), never what a person wrote."""
-        if not src:
-            return
-        if src.get("description") and (not target.get("description") or (
-                target["description"] == comment and lacks_description(target, *names))):
-            target["description"] = src["description"]
-        if src.get("synonyms"):
-            target["synonyms"] = sorted({*target.get("synonyms", []),
-                                         *[str(x).lower() for x in src["synonyms"]]})
-        if src.get("provenance") and "provenance" in target:
-            if src["provenance"] not in str(target["provenance"]):
-                target["provenance"] = f'{target["provenance"]}+{src["provenance"]}'
 
-    for cid, src in (r.get("classes") or {}).items():
-        if cid in classes:
-            c = classes[cid]
-            fill(c, src, (cid, c.get("label"), c.get("source_table")),
-                 c.get("description") if "comment" in str(c.get("provenance") or "") else None)
-    for key, src in (r.get("data_properties") or {}).items():
-        cid, _, pid = key.partition(".")
+def _targets(onto: dict, kind: str, target: str):
+    """(dict to fill, names, comment) for a class / data_property; None when it does not exist."""
+    classes = onto["classes"]
+    if kind == "class" and target in classes:
+        c = classes[target]
+        return c, (target, c.get("label"), c.get("source_table")), \
+            c.get("description") if "comment" in str(c.get("provenance") or "") else None
+    if kind == "data_property":
+        cid, _, pid = target.partition(".")
         if pid in classes.get(cid, {}).get("data_properties", {}):
             p = classes[cid]["data_properties"][pid]
             prof = (classes[cid].get("column_profile") or {}).get(str(p.get("source_column") or pid)) or {}
-            fill(p, src, (pid, p.get("label"), p.get("source_column")), prof.get("comment"))
+            return p, (pid, p.get("label"), p.get("source_column")), prof.get("comment")
+    return None
+
+
+def merge_one(onto: dict, kind: str, target: str, src: dict, dry_run: bool = False) -> bool:
+    """Apply one proposed item. kind: class | data_property | object_property | value_meaning | rule | metric.
+    `dry_run` only says whether it would change anything. Returns whether it changed (or would change) the model."""
+    import copy
+    classes, ops = onto["classes"], onto["object_properties"]
+    if kind in ("class", "data_property"):
+        t = _targets(onto, kind, target)
+        if not t:
+            return False
+        tgt, names, comment = t
+        return _fill(copy.deepcopy(tgt) if dry_run else tgt, src, names, comment)
+    if kind == "object_property":
+        if target in ops and src.get("description") and not ops[target].get("description"):
+            if not dry_run:
+                ops[target]["description"] = src["description"]
+            return True
+        return False
+    if kind == "value_meaning":
+        tgt = next((v for v in onto.get("value_meanings", [])
+                    if (v["class"], v["property"]) == (src.get("class"), src.get("property"))), None)
+        if not tgt:
+            return False
+        todo = {str(c): m for c, m in (src.get("values") or {}).items()
+                if str(c) in tgt["values"] and not tgt["values"][str(c)]}
+        if todo and not dry_run:
+            tgt["values"].update(todo)
+            if src.get("provenance"):
+                tgt["provenance"] = src["provenance"]
+            if isinstance(src.get("evidence"), dict):
+                tgt["evidence"] = src["evidence"]
+        return bool(todo)
+    if kind in ("rule", "metric"):
+        key, required = ("rules", "sql_hint") if kind == "rule" else ("metrics", "sql")
+        existing = {x["name"] for x in onto.get(key, [])}
+        if not (src.get("name") and src.get(required) and src["name"] not in existing):
+            return False
+        refs = src.get("applies_to") or [src.get("base_class")]
+        if not all(ref in classes for ref in refs if ref):
+            return False
+        if not dry_run:
+            item = dict(src)
+            if not isinstance(item.get("evidence"), dict):
+                item.pop("evidence", None)
+            onto.setdefault(key, []).append(item)
+        return True
+    return False
+
+
+def _items(r: dict):
+    """(kind, target, item) for every item in a model answer, in merge order."""
+    for cid, src in (r.get("classes") or {}).items():
+        yield "class", cid, src or {}
+    for key, src in (r.get("data_properties") or {}).items():
+        yield "data_property", key, src or {}
     for pid, src in (r.get("object_properties") or {}).items():
-        if pid in ops and src.get("description") and not ops[pid].get("description"):
-            ops[pid]["description"] = src["description"]
-
-    vms = {(v["class"], v["property"]): v for v in onto.get("value_meanings", [])}
+        yield "object_property", pid, src or {}
     for vm in r.get("value_meanings") or []:
-        tgt = vms.get((vm.get("class"), vm.get("property")))
-        if tgt:
-            for code, meaning in (vm.get("values") or {}).items():
-                if str(code) in tgt["values"] and not tgt["values"][str(code)]:
-                    tgt["values"][str(code)] = meaning
-            if vm.get("provenance"):
-                tgt["provenance"] = vm["provenance"]
+        yield "value_meaning", f'{vm.get("class")}.{vm.get("property")}', vm
+    for kind, sec in (("rule", "rules"), ("metric", "metrics")):
+        for item in r.get(sec) or []:
+            yield kind, str(item.get("name")), item
 
-    for kind, required in (("rules", "sql_hint"), ("metrics", "sql")):
-        existing = {x["name"] for x in onto.get(kind, [])}
-        for item in r.get(kind) or []:
-            if item.get("name") and item.get(required) and item["name"] not in existing:
-                refs = item.get("applies_to") or [item.get("base_class")]
-                if all(ref in classes for ref in refs if ref):
-                    onto.setdefault(kind, []).append(item)
-                    existing.add(item["name"])
+
+def _merge(onto: dict, r: dict, docs: dict[str, str] | None = None, check: bool = True) -> dict:
+    """Merge a model answer. With `check`, every item first passes the evidence check (modules/grounding):
+    proven items keep {file, line, quote}; unproven ones that would change the model go to onto["held"].
+    Returns counts {"merged", "proven", "held"}."""
+    from . import grounding
+    counts = {"merged": 0, "proven": 0, "held": 0}
+    for kind, target, src in _items(r):
+        if not isinstance(src, dict):
+            continue
+        if check and kind != "object_property":
+            keep, reason, ev = grounding.verdict(kind, src, docs)
+            if not keep:
+                if merge_one(onto, kind, target, src, dry_run=True):
+                    grounding.hold(onto, kind, target, {k: v for k, v in src.items()}, reason)
+                    counts["held"] += 1
+                continue
+            if ev:
+                src = {**src, "provenance": f"docs/{ev['file']}", "evidence": ev}
+            else:
+                src = {k: v for k, v in src.items() if k != "evidence"}
+                if src.get("provenance") in (None, ""):
+                    src["provenance"] = "llm"
+        if merge_one(onto, kind, target, src):
+            counts["merged"] += 1
+            counts["proven"] += bool(isinstance(src.get("evidence"), dict))
+    onto.setdefault("ontology", {})["last_enrichment"] = counts
+    return counts

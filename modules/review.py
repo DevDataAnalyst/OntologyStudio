@@ -12,6 +12,8 @@ Signals (each item says which one fired and why):
   unassigned        classes without a domain (they never show up in a domain-scoped search)
   lint              model checks from modules/modeling.py: descriptions without the grain, multi-role joins
                     without a default, unlinked id columns, measures without a metric, metrics that fail
+  held              what LLM enrichment proposed but could not prove from the uploaded documents
+                    (modules/grounding.py) -> accept it as your own decision, or dismiss it
 """
 from __future__ import annotations
 
@@ -195,7 +197,20 @@ def build_queue(onto: dict, traces: list[dict] | None = None, min_authority: flo
             "why": ", ".join(un[:12]) + " — they are skipped by domain-scoped questions.",
             "action": "domains", "classes": un, "domains": []})
 
-    # 7. model checks: grain, default joins, unlinked ids, measures without metrics, metrics that fail
+    # 7. LLM proposals held by the evidence check
+    from . import grounding
+    for h in onto.get("held") or []:
+        it = h.get("item") or {}
+        detail = it.get("description") or it.get("sql") or it.get("sql_hint") or \
+            ", ".join(f"{k} = {v}" for k, v in list((it.get("values") or {}).items())[:6])
+        items.append({
+            "id": f"held:{h['id']}", "type": "held", "priority": 0.75 if h["kind"] in grounding.DEFINITIONS else 0.55,
+            "title": f"Unproven {grounding.label(h['kind'], h['target'])}",
+            "why": f"The LLM {h['why']}. Proposed: “{str(detail)[:200]}”",
+            "action": "held", "held": h["id"], "kind": h["kind"], "item": it,
+            "domains": it.get("domains") or []})
+
+    # 8. model checks: grain, default joins, unlinked ids, measures without metrics, metrics that fail
     from .modeling import lint
     items += lint(onto)
 
@@ -205,6 +220,10 @@ def build_queue(onto: dict, traces: list[dict] | None = None, min_authority: flo
 
 
 def dismiss(onto: dict, item_id: str) -> None:
+    if item_id.startswith("held:"):                 # a dismissed proposal is gone, not hidden
+        from . import grounding
+        grounding.dismiss(onto, item_id[5:])
+        return
     onto.setdefault("review_dismissed", [])
     if item_id not in onto["review_dismissed"]:
         onto["review_dismissed"].append(item_id)

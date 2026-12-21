@@ -22,3 +22,8 @@ Thumbs.db
 # Svelvet diagram build (frontend/svelvet_graph builds into components/ontology_graph_svelvet)
 node_modules/
 dist/
+
+# Standalone edition: package metadata and local data (database, model store)
+*.egg-info/
+/data/
+*.tsbuildinfo

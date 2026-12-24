@@ -13,9 +13,9 @@ TOKEN = "COMMANDCOM-LCM:6400@{3&2=5560,U3&p=40675.9}"
 
 
 class Resp:
-    def __init__(self, code=200, body=None, headers=None):
+    def __init__(self, code=200, body=None, headers=None, text=None):
         self.status_code, self._body, self.headers = code, body, headers or {}
-        self.text = json.dumps(body) if body is not None else ""
+        self.text = text if text is not None else json.dumps(body) if body is not None else ""
 
     def json(self):
         if self._body is None:
@@ -51,17 +51,18 @@ def _folders_from_items(items):
 
 
 class FakeBO:
-    def __init__(self, b, other_doc=True):
-        self.b = b
+    def __init__(self, b, other_doc=True, xml=False, no_sl=False):
+        self.b, self.xml, self.no_sl = b, xml, no_sl
         self.calls = []
         self.items = b["universe"]["businessLayer"]["items"]
         self.by_id = {i["id"]: i for i in self.items}
         self.docs = {str(100 + n): r for n, r in enumerate(b["reports"])}
         self.other = other_doc
 
-    def request(self, method, url, headers=None, params=None, json=None, timeout=None, verify=None):
+    def request(self, method, url, headers=None, params=None, json=None, timeout=None, verify=None, data=None):
         path = url.split("/biprws", 1)[1]
         self.calls.append((method, path))
+        self.params = getattr(self, "params", []) + [(path, dict(params or {}))]
         if path == "/logon/long":
             if json.get("password") != "secret":
                 return Resp(401, {"error_code": "FWM 00006", "message": "Invalid password"})
@@ -70,6 +71,17 @@ class FakeBO:
             return Resp(401, {"message": "not logged on"})
         if path == "/logoff":
             return Resp(200, {})
+        if path == "/v1/cmsquery":
+            if json is not None or b"CI_APPOBJECTS" not in (data or b""):
+                return Resp(415, {"message": "Unsupported media type"})
+            rows = "".join(
+                f'<entry><content><attrs><attr name="SI_ID" type="int32">{i}</attr>'
+                f'<attr name="SI_NAME" type="string">{n}</attr><attr name="SI_KIND" type="string">DSL.MetaDataFile'
+                f'</attr><attr name="SI_CUID" type="string">{c}</attr></attrs></content></entry>'
+                for i, n, c in ((UNI_ID, "CNR Finance.unx", self.b["universe"]["cuid"]), ("9", "eFashion.unx", "X")))
+            return Resp(200, None, text=f'<feed xmlns="http://www.w3.org/2005/Atom">{rows}</feed>')
+        if path == "/sl/v1/universes" and self.no_sl:
+            return Resp(404, {"message": "not found"})
         if path == "/sl/v1/universes":
             off = (params or {}).get("offset", 0)
             rows = [{"id": UNI_ID, "cuid": self.b["universe"]["cuid"], "name": "CNR Finance.unx", "type": "unx",
@@ -122,6 +134,24 @@ class FakeBO:
                 if len(st) > 1:
                     plan = {"@custom": "false", "union": {"statement": st}}
                 return Resp(200, {"queryplan": plan})
+            if m2.group(2) == "specification" and self.xml:
+                ro = "".join(f'<resultObjects identifier="{o}"/>' for o in qs.get("resultObjects", []))
+                ci = ""
+                for c in ((qs.get("filters") or {}).get("conditions") or []):
+                    if "predefinedFilter" in c:
+                        ci += f'<conditionItem><itemObject identifier="{c["predefinedFilter"]}"/></conditionItem>'
+                    elif "object" in c:
+                        pr = ""
+                        if c.get("prompt"):
+                            p = next(x for x in self.b["universe"]["businessLayer"]["parameters"]
+                                     if x["id"] == c["prompt"])
+                            pr = f'<prompt id="{p["id"]}" name="{p["name"]}"/>'
+                        ci += (f'<conditionItem><itemObject identifier="{c["object"]}"/><conditionBase '
+                               f'operator="{c.get("operator", "Equal")}">{pr}</conditionBase></conditionItem>')
+                return Resp(200, None, text=(
+                    '<queryspec:QuerySpec xmlns:queryspec="http://com.sap.sl.queryspec" '
+                    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><queryBase xsi:type="queryspec:Query">'
+                    f'{ro}<queryCondition operator="And">{ci}</queryCondition></queryBase></queryspec:QuerySpec>'))
             if m2.group(2) == "specification":
                 conds = []
                 for c in ((qs.get("filters") or {}).get("conditions") or []):
@@ -216,8 +246,9 @@ def test_rest_only_extract_has_business_layer_reports_and_flags_missing_data_fou
     assert res["ossie"]["datasets"] is not None
 
 
-def test_predefined_filters_and_conditions_come_from_the_query_spec(sample):
-    b = live.extract(_client(FakeBO(sample)), {"id": UNI_ID, "name": "CNR Finance.unx"})
+@pytest.mark.parametrize("xml", [False, True], ids=["json-spec", "xml-spec"])
+def test_predefined_filters_and_conditions_come_from_the_query_spec(sample, xml):
+    b = live.extract(_client(FakeBO(sample, xml=xml)), {"id": UNI_ID, "name": "CNR Finance.unx"})
     want = {(r["id"], dp["id"]): dp for r in sample["reports"] for dp in r["dataProviders"]}
     by_name = {r["name"]: r for r in sample["reports"]}
     for r in b["reports"]:
@@ -313,3 +344,17 @@ def test_cli_lists_and_extracts(sample, tmp_path, monkeypatch, capsys):
     assert len(b["reports"]) == len(sample["reports"]) and b["universe"]["dataFoundation"]["tables"]
     assert (out / "run").exists()
     assert ("POST", "/logoff") in fake.calls
+
+
+def test_cms_query_fallback_sends_xml_and_reads_the_atom_feed(sample):
+    fake = FakeBO(sample, no_sl=True)
+    rows = _client(fake).universes()
+    assert [(r["id"], r["name"], r["type"]) for r in rows] == [(UNI_ID, "CNR Finance.unx", "unx"),
+                                                                ("9", "eFashion.unx", "unx")]
+    assert [c for c in fake.calls if c[1] == "/v1/cmsquery"] == [("POST", "/v1/cmsquery")] * 2   # JSON, then XML
+
+
+def test_universe_outline_is_requested_aggregated(sample):
+    fake = FakeBO(sample)
+    live.extract(_client(fake), {"id": UNI_ID, "name": "CNR Finance"}, include_reports=False)
+    assert (f"/sl/v1/universes/{UNI_ID}", {"aggregated": "true"}) in fake.params

@@ -111,6 +111,57 @@ def base_url(url: str) -> str:
     return u[:m.end()] if m else u + "/biprws"
 
 
+def xml_tree(text: str):
+    """XML -> the same JSON shape BO returns: child tags as keys (namespace dropped, repeated tags as lists),
+    attributes as ``@name``, text as ``$`` (or the plain string for a leaf without attributes)."""
+    import xml.etree.ElementTree as ET
+
+    def conv(el):
+        d = {f"@{k.split('}')[-1]}": v for k, v in el.attrib.items()}
+        for ch in el:
+            k, v = ch.tag.split("}")[-1], conv(ch)
+            if k in d:
+                d[k] = d[k] if isinstance(d[k], list) else [d[k]]
+                d[k].append(v)
+            else:
+                d[k] = v
+        t = (el.text or "").strip()
+        if t:
+            if not d:
+                return t
+            d["$"] = t
+        return d
+    root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
+    return {root.tag.split("}")[-1]: conv(root)}
+
+
+def as_tree(res):
+    """A response that came back as text (``{"$": "<xml>"}``) -> parsed XML tree; anything else unchanged."""
+    if isinstance(res, dict) and set(res) == {"$"} and isinstance(res["$"], str) and res["$"].lstrip().startswith("<"):
+        try:
+            return xml_tree(res["$"])
+        except Exception:  # noqa: BLE001
+            return res
+    return res
+
+
+def cms_entries(res) -> list[dict]:
+    """CMS query answer -> [{SI_ID: ..., ...}]: JSON ``entries`` or the Atom feed's ``<attr name=...>`` rows."""
+    res = as_tree(res)
+    if isinstance(res, dict) and "entries" in res:
+        return _inner(res, "entries")
+    rows = []
+    for _path, d in _walk(res):
+        if "attr" in d and not d.get("@name"):
+            row = {}
+            for a in _list(d["attr"]):
+                if isinstance(a, dict) and a.get("@name"):
+                    row[a["@name"]] = a.get("$")
+            if row and "query" not in row:
+                rows.append(row)
+    return rows
+
+
 # --------------------------------------------------------------------------- #
 # REST client
 # --------------------------------------------------------------------------- #
@@ -133,11 +184,18 @@ class Client:
         return h | (extra or {})
 
     def call(self, method: str, path: str, params: dict | None = None, body=None, accept: str | None = None,
-             ok_missing: bool = False):
+             ok_missing: bool = False, xml: str | None = None):
+        """JSON in and out; with ``xml`` the body is sent as application/xml. A response that isn't JSON comes back
+        as ``{"$": text}`` (see ``xml_tree`` for XML)."""
         url = self.base + (path if path.startswith("/") else "/" + path)
         self.calls.append(f"{method} {path}")
-        r = self.http.request(method, url, headers=self._headers({"Accept": accept} if accept else None),
-                              params=params, json=body, timeout=self.timeout, verify=self.verify)
+        extra = {"Accept": accept} if accept else {}
+        kw = {"json": body}
+        if xml is not None:
+            extra["Content-Type"] = "application/xml"
+            kw = {"data": xml.encode("utf-8")}
+        r = self.http.request(method, url, headers=self._headers(extra), params=params, timeout=self.timeout,
+                              verify=self.verify, **kw)
         code = getattr(r, "status_code", 200)
         if code == 404 and ok_missing:
             return None
@@ -213,16 +271,36 @@ class Client:
             rows = []
         if rows:
             return rows
-        res = self.call("POST", "/v1/cmsquery", body={"query": CMS_UNIVERSE_QUERY})
-        for e in _inner(res or {}, "entries"):
+        for e in self.cms_query(CMS_UNIVERSE_QUERY):
             kind = _g(e, "SI_KIND") or ""
             rows.append({"id": str(_g(e, "SI_ID")), "cuid": _g(e, "SI_CUID"), "name": _g(e, "SI_NAME"),
                          "type": "unv" if kind == "Universe" else "unx", "folder_id": _g(e, "SI_PARENTID"),
                          "path": None})
         return rows
 
+    def cms_query(self, query: str) -> list[dict]:
+        """``POST /v1/cmsquery``. SAP documents an XML body (``<attrs><attr name="query">``) answered with an Atom
+        feed; JSON is tried first because 4.2 SP5+ also accepts it."""
+        try:
+            res = self.call("POST", "/v1/cmsquery", body={"query": query})
+            rows = _inner(res or {}, "entries")
+            if rows and isinstance(rows[0], dict) and "$" not in res:
+                return rows
+        except BOError:
+            pass
+        q = query.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        res = self.call("POST", "/v1/cmsquery", accept="application/xml",
+                        xml=f'<attrs xmlns="http://www.sap.com/rws/bip"><attr name="query" type="string">{q}</attr>'
+                            "</attrs>")
+        return cms_entries(res)
+
     def universe(self, uid: str) -> dict:
-        res = self.get(f"/sl/v1/universes/{uid}")
+        """Universe details with ``aggregated=true``: the outline of every object granted to the user across
+        business views, not only the default view (falls back to the plain call on servers without it)."""
+        try:
+            res = self.get(f"/sl/v1/universes/{uid}", {"aggregated": "true"})
+        except BOError:
+            res = self.get(f"/sl/v1/universes/{uid}")
         return (res or {}).get("universe", res or {})
 
     # -- Web Intelligence
@@ -339,35 +417,65 @@ def _statements(plan) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_IDENT_KEYS = ("identifier", "itemIdentifier", "dataSourceObjectId", "objectId")
+
+
 def _spec_refs(spec, items_by_id: dict, items_by_name: dict, params: list[dict] | None = None
                ) -> tuple[list[str], list[dict]]:
-    """Result objects and conditions from a query specification (JSON, any shape): every identifier that names
-    a universe object, classified by where it sits in the tree."""
-    res, conds = [], []
-    for path, d in _walk(spec):
-        ident = _g(d, "identifier", "itemIdentifier", "dataSourceObjectId", "objectId")
+    """Result objects and conditions from a query specification (JSON, or XML parsed by ``xml_tree``, any shape):
+    every identifier that names a universe object, classified by where it sits in the tree. A condition's
+    operator, values and prompt may sit beside the object reference (XML ``conditionItem``: ``itemObject`` +
+    ``conditionBase``), so they are read from the enclosing node."""
+    res, conds, done = [], [], set()
+
+    def oid_of(d):
+        ident = _g(d, *_IDENT_KEYS)
         if not ident:
-            continue
+            return None
         ident = str(ident)
-        oid = ident if ident in items_by_id else items_by_name.get(str(_g(d, "name") or "").lower())
+        return ident if ident in items_by_id else items_by_name.get(str(_g(d, "name") or "").lower())
+
+    def find(d, *keys):
+        for _p, x in _walk(d):
+            v = _g(x, *keys)
+            if v:
+                return v
+        return None
+
+    for path, d in _walk(spec):
+        if id(d) in done:
+            continue
+        oid, ctx = oid_of(d), d
+        joined = "/".join(path).lower()
+        if not oid and ("condition" in joined or "filter" in joined):
+            kids = [v for v in d.values() if isinstance(v, dict) and oid_of(v)]
+            if len(kids) == 1:                      # conditionItem -> itemObject + conditionBase
+                oid, ctx = oid_of(kids[0]), d
+                done.add(id(kids[0]))
         if not oid:
             continue
-        joined = "/".join(path).lower()
         if "condition" in joined or "filter" in joined:
             if items_by_id[oid]["type"] == "Filter":
                 conds.append({"predefinedFilter": oid})
-            else:
-                c = {"object": oid, "operator": _g(d, "operator", "conditionOperator") or "Equal"}
-                vals = [v for v in _strings({k: v for k, v in d.items() if "value" in k.lower()})]
-                if vals:
-                    c["values"] = vals
-                pr = d.get("prompt") or d.get("@prompt")
+                continue
+            c = {"object": oid, "operator": _g(ctx, "operator", "conditionOperator")
+                 or find(ctx, "operator", "conditionOperator") or "Equal"}
+            vals = []
+            for _p, x in _walk(ctx):
+                vals += [v for v in _strings({k: v for k, v in x.items() if "value" in k.lower()})]
+            if vals:
+                c["values"] = list(dict.fromkeys(vals))
+            pr = None
+            for _p, x in _walk(ctx):
+                pr = x.get("prompt") or x.get("@prompt")
                 if pr:
-                    pid, pname = (_g(pr, "id"), _g(pr, "name")) if isinstance(pr, dict) else (None, str(pr))
-                    hit = next((p["id"] for p in params or [] if p["id"] == pid or
-                                (pname and str(p["name"]).lower() == str(pname).lower())), None)
-                    c["prompt"] = hit or pid or pname
-                conds.append(c)
+                    break
+            if pr:
+                pid, pname = (_g(pr, "id"), _g(pr, "name")) if isinstance(pr, dict) else (None, str(pr))
+                hit = next((p["id"] for p in params or [] if p["id"] == pid or
+                            (pname and str(p["name"]).lower() == str(pname).lower())), None)
+                c["prompt"] = hit or pid or pname
+            conds.append(c)
         elif "result" in joined or not path:
             res.append(oid)
     return list(dict.fromkeys(res)), conds
@@ -421,9 +529,10 @@ def document(c: Client, doc: dict, universe_ids: set[str], items: list[dict], pa
             oid = oid if oid in by_id else by_name.get(str(nm or "").lower())
             if oid:
                 res.append(oid)
-        spec = c.get(f"/raylight/v1/documents/{did}/dataproviders/{dpid}/specification", ok_missing=True)
+        spec = as_tree(c.get(f"/raylight/v1/documents/{did}/dataproviders/{dpid}/specification",
+                             ok_missing=True))       # documented as text/xml; JSON on newer servers
         s_res, conds = _spec_refs(spec, by_id, by_name, params) if spec else ([], [])
-        plan = c.get(f"/raylight/v1/documents/{did}/dataproviders/{dpid}/queryplan", ok_missing=True)
+        plan = as_tree(c.get(f"/raylight/v1/documents/{did}/dataproviders/{dpid}/queryplan", ok_missing=True))
         stmts = _statements(plan) if plan else []
         custom = _bool(_g((plan or {}).get("queryplan", plan or {}), "custom"))
         dps.append({"id": str(dpid), "name": _g(dp, "name"), "dataSourceId": src,

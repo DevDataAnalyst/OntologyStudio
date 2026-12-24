@@ -389,7 +389,8 @@ def to_ontology(doc: dict, file_name: str = "", base_iri: str = "http://example.
         "object_properties": ops,
         "value_meanings": _jsonable(_list(studio.get("value_meanings"))),
         "rules": _jsonable(_list(studio.get("rules"))),
-        "metrics": metrics,
+        "metrics": metrics + _jsonable([m for m in _dicts(studio.get("deprecated_metrics"))
+                                        if str(m.get("name")) not in {str(x.get("name")) for x in metrics}]),
         **{k: _jsonable(studio[k]) for k in MODEL_GOVERNANCE_KEYS if studio.get(k)},
         "suggested_relationships": [],
         "lineage": {"tables": [], "columns": []},
@@ -711,10 +712,15 @@ def from_ontology(onto: dict, include_studio: bool = True, include_layout: bool 
     # ---- metrics -----------------------------------------------------------------
     ds_metrics: dict[str, list] = {cid: [] for cid in classes}
     model_metrics = []
+    retired = []
     for m in _dicts(onto.get("metrics")):
+        if str(m.get("status") or "").lower() == "deprecated":
+            retired.append(m)                       # agents must not pick a retired metric: kept for the round trip only
+            continue
         out, scope, owner = _metric_to_ossie(m, classes, field_for, table_class, read, notes)
         if out is None:
             continue
+        _agent_notes(out, m, classes)
         if include_studio:
             sx = {"base_class": m.get("base_class"), "provenance": m.get("provenance"),
                   **{k: m.get(k) for k in GOVERNANCE_KEYS}}
@@ -790,6 +796,8 @@ def from_ontology(onto: dict, include_studio: bool = True, include_layout: bool 
             sx["value_meanings"] = onto["value_meanings"]
         if onto.get("rules"):
             sx["rules"] = onto["rules"]
+        if retired:
+            sx["deprecated_metrics"] = [{k: v for k, v in m.items() if k != "ossie"} for m in retired]
         if include_layout and onto.get("layout"):
             sx["layout"] = onto["layout"]
         for k in MODEL_GOVERNANCE_KEYS:                 # domains, pages, learned snippets, review state
@@ -801,6 +809,9 @@ def from_ontology(onto: dict, include_studio: bool = True, include_layout: bool 
     if added_fields:
         notes.append(f"Declared {added_fields} join-key field(s): Ossie keys and relationships must name declared "
                      "fields.")
+    if retired:
+        notes.append(f"{len(retired)} deprecated metric(s) left out of the model, so agents cannot use them"
+                     + (" (kept in the studio extension for the round trip)." if include_studio else "."))
     pending = [s for s in _dicts(onto.get("suggested_relationships")) if s.get("status") == "proposed"]
     if pending:
         notes.append(f"{len(pending)} suggested relationship(s) still waiting for review were not exported.")
@@ -907,6 +918,51 @@ def _key_column(c: dict, pid: str) -> str:
     return str(p.get("source_column") or pid)
 
 
+def _databricks_sql(tree) -> str | None:
+    try:
+        return tree.sql(dialect="databricks")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+AGENT_NOTE_PREFIXES = ("Databricks SQL:", "Status:")
+
+
+def _agent_notes(out: dict, m: dict, classes: dict) -> None:
+    """Facts an agent needs to use a metric, written where every agent reads (ai_context.instructions), one line
+    each. Lines written by an earlier export are replaced, so a re-export never stacks stale copies."""
+    lines = []
+    physical = next((d.get("expression") for d in _dicts((out.get("expression") or {}).get("dialects"))
+                     if str(d.get("dialect")).upper() == "DATABRICKS"), None)
+    if physical:
+        base = classes.get(m.get("base_class")) or {}
+        table = base.get("source_fqn") or base.get("source_table")
+        lines.append(f"Databricks SQL: {physical}" + (f" (columns of {table})" if table else ""))
+    status = str(m.get("status") or "").lower()
+    if status == "certified":
+        who = " ".join(x for x in (f"by {m['certified_by']}" if m.get("certified_by") else "",
+                                   f"on {str(m['certified_at'])[:10]}" if m.get("certified_at") else "") if x)
+        lines.append(f"Status: certified{(' ' + who) if who else ''}. Safe to use as the definition.")
+    elif status == "draft" or m.get("provenance") in ("heuristic", "llm"):
+        lines.append("Status: draft, not reviewed by a person. Say so when you use it.")
+    ai = out.get("ai_context")
+    if isinstance(ai, str):
+        ai = {"instructions": ai}
+    ai = copy.deepcopy(ai) if isinstance(ai, dict) else {}
+    kept = [ln for ln in str(ai.get("instructions") or "").splitlines()
+            if ln.strip() and not ln.strip().startswith(AGENT_NOTE_PREFIXES)]
+    text = "\n".join(kept + lines).strip()
+    if text:
+        ai["instructions"] = text
+    else:
+        ai.pop("instructions", None)
+    if ai:
+        out["ai_context"] = ai
+        order = ("name", "expression", "description", "datatype", "ai_context", "nonportable_extensions")
+        for k in [k for k in order if k in out]:
+            out[k] = out.pop(k)
+
+
 def _qualifiers_ok(expression: dict, classes: dict) -> bool:
     """False when an imported model metric names a dataset that no longer exists (renamed class)."""
     names = {c.casefold() for c in classes}
@@ -967,6 +1023,10 @@ def _metric_to_ossie(m, classes, field_for, table_class, read, notes):
                 notes.append(f"Metric '{m.get('name')}' has no column references and no base class; exported as a "
                              "model-level metric.")
         out["expression"] = {"sql": new.sql()}
+        physical = _databricks_sql(tree)
+        if physical and physical != out["expression"]["sql"]:
+            # the portable form names fields; agents writing SQL need the warehouse's own column names
+            out["expression"]["dialects"] = [{"dialect": "DATABRICKS", "expression": physical}]
         agg = next(iter(new.find_all(exp.AggFunc)), None)
         if isinstance(agg, exp.Count):
             out["datatype"] = "Integer"

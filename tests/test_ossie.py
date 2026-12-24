@@ -56,3 +56,49 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+# --------------------------------------------------------------------------- what agents read
+def _retail():
+    return yaml.safe_load((SAMPLES / "retail_star.ontology.yaml").read_text(encoding="utf-8"))
+
+
+def _metric(doc, name):
+    return next(m for d in doc["datasets"] for m in d.get("metrics", []) if m["name"] == name)
+
+
+def test_metrics_carry_databricks_sql_on_the_real_columns():
+    doc, _ = from_ontology(_retail())
+    m = _metric(doc, "sum_net_amount")
+    assert m["expression"]["sql"] == "SUM(netAmount)"                       # portable form names the field
+    assert m["expression"]["dialects"] == [{"dialect": "DATABRICKS", "expression": "SUM(net_amount)"}]
+    assert "Databricks SQL: SUM(net_amount) (columns of fact_sales)" in m["ai_context"]["instructions"]
+    assert "dialects" not in _metric(doc, "sum_quantity")["expression"]     # same name: nothing to add
+    rep = validate_document(doc)
+    assert rep.ok and not rep.warnings, rep.findings
+    again, _ = from_ontology(to_ontology(doc))                              # re-export never stacks notes
+    ins = _metric(again, "sum_net_amount")["ai_context"]["instructions"]
+    assert ins.count("Databricks SQL:") == 1 and ins.count("Status:") == 1
+
+
+def test_a_wrong_warehouse_dialect_is_still_caught():
+    doc, _ = from_ontology(_retail())
+    _metric(doc, "sum_net_amount")["expression"]["dialects"][0]["expression"] = "SUM(list_price)"
+    msgs = " ".join(f.message for f in validate_document(doc).findings)
+    assert "undeclared field(s) 'list_price'" in msgs and "differ across dialects" in msgs
+
+
+def test_metric_status_is_visible_and_deprecated_metrics_are_left_out():
+    onto = _retail()
+    by = {m["name"]: m for m in onto["metrics"]}
+    by["sale_count"]["status"] = "deprecated"
+    by["sum_quantity"].update(status="certified", certified_by="ana", certified_at="2026-12-01T10:00:00Z")
+    doc, notes = from_ontology(onto)
+    names = {m["name"] for d in doc["datasets"] for m in d.get("metrics", [])}
+    assert "sale_count" not in names and any("deprecated" in n for n in notes)
+    assert "Status: certified by ana on 2026-12-01" in _metric(doc, "sum_quantity")["ai_context"]["instructions"]
+    assert "Status: draft" in _metric(doc, "sum_net_amount")["ai_context"]["instructions"]
+    back = {m["name"]: m for m in to_ontology(doc)["metrics"]}               # kept for the round trip
+    assert back["sale_count"]["status"] == "deprecated"
+    plain, _ = from_ontology(onto, include_studio=False)
+    assert "sale_count" not in {m["name"] for d in plain["datasets"] for m in d.get("metrics", [])}

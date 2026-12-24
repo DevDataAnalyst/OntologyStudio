@@ -5,7 +5,10 @@ Layout (one folder per model):
 
     <ONTOLOGY_STORE>/<model>/versions/<UTC stamp>.ossie.yaml      Apache Ossie model
     <ONTOLOGY_STORE>/<model>/versions/<UTC stamp>.ontology.yaml   studio ontology (Ontology YAML tab)
-    <ONTOLOGY_STORE>/<model>/latest.ossie.yaml                    newest Ossie version
+    <ONTOLOGY_STORE>/<model>/latest.ossie.yaml                    newest saved Ossie version (a draft)
+    <ONTOLOGY_STORE>/<model>/published.ossie.yaml                 the version agents read (MCP server); changes
+                                                                  only when someone publishes a version
+    <ONTOLOGY_STORE>/<model>/published.json                       which version is published, by whom, when
     <ONTOLOGY_STORE>/<model>/history.jsonl                        one JSON line per save:
         {"version", "path", "kind", "saved_at", "saved_by", "note", "sha256", "bytes",
          "spec_version", "errors", "warnings", "restored_from"?}
@@ -283,7 +286,8 @@ def model_dir(model: str) -> str:
 
 def save(text: str, model: str, token: str | None, kind: str = OSSIE, note: str = "", author: str = "",
          report=None, restored_from: str = "") -> Version:
-    """Save a new version, update latest.ossie.yaml (Ossie only) and append to history.jsonl."""
+    """Save a new version, update latest.ossie.yaml (Ossie only) and append to history.jsonl.
+    Saving never changes what agents read: that takes `publish`."""
     m = slug(model)
     folder = model_dir(m)
     st_ = stamp()
@@ -378,6 +382,49 @@ def restore(v: Version, token: str | None, author: str = "") -> Version:
     text = load(v.path, token)
     return save(text, v.model, token, kind=v.kind, author=author,
                 note=f"Restored version {pretty_stamp(v.version)}", restored_from=v.path)
+
+
+# --------------------------------------------------------------------------- #
+# Publishing: the one version agents read
+# --------------------------------------------------------------------------- #
+PUBLISHED, PUBLISHED_INFO = "published.ossie.yaml", "published.json"
+
+
+def published_path(model: str) -> str:
+    return f"{model_dir(model)}/{PUBLISHED}"
+
+
+def publish(v: Version, token: str | None, author: str = "") -> dict:
+    """Make a saved Ossie version the one agents read (published.ossie.yaml + published.json).
+    Refused for a studio ontology or a model with validation errors, so agents never get a broken model."""
+    if v.kind != OSSIE:
+        raise ValueError("Only an Apache Ossie version can be published; save the model as Ossie first.")
+    text = load(v.path, token)
+    from . import ossie
+    rep = ossie.validate_text(text, PUBLISHED)
+    if rep.errors:
+        raise ValueError(f"Not published: the version has {len(rep.errors)} validation error(s). "
+                         f"First: {rep.errors[0].message}")
+    data = text.encode("utf-8")
+    info = {"model": slug(v.model), "version": v.version, "path": v.path, "sha256": hashlib.sha256(data).hexdigest(),
+            "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "published_by": author or "",
+            "warnings": len(rep.warnings)}
+    folder = model_dir(v.model)
+
+    def go(b):
+        b.write(f"{folder}/{PUBLISHED}", data)
+        b.write(f"{folder}/{PUBLISHED_INFO}", json.dumps(info, indent=2).encode("utf-8"))
+        return b.who
+    info["written_as"] = _try(token, go, "publish the version")
+    return info
+
+
+def published_info(model: str, token: str | None) -> dict | None:
+    """Which version agents read, or None when nothing has been published."""
+    try:
+        return json.loads(read_text(f"{model_dir(model)}/{PUBLISHED_INFO}", token))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def kind_of_text(text: str) -> str:

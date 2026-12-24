@@ -85,7 +85,8 @@ def save_box(onto: dict, token: str | None, key: str, compact: bool = False) -> 
             v = store.save(text, model, token, kind=store.OSSIE, note=note, author=current_user(), report=rep)
             ss.model_ref = {"model": v.model, "version": v.version, "path": v.path, "text": text}
             forget_store_cache()
-            st.success(f"Saved {v.path} (as {v.written_as}).")
+            st.success(f"Saved {v.path} (as {v.written_as}). It is a draft: agents keep reading the published "
+                       "version until you publish this one in the Versions tab.")
         except Exception as e:  # noqa: BLE001
             st.error(str(e))
 
@@ -122,6 +123,15 @@ def versions_tab(onto: dict, token: str | None, on_load: Callable[[str, str], No
     if not hist:
         st.caption("This folder has no versions.")
         return
+    pub = store.published_info(model, token)
+    if pub:
+        st.info(f"📣 Agents (MCP) read version **{store.pretty_stamp(pub.get('version', ''))}**, published "
+                f"{str(pub.get('published_at', ''))[:16].replace('T', ' ')}"
+                + (f" by {pub['published_by']}" if pub.get("published_by") else "")
+                + ". Saving a new version does not change this; publish it when it is ready.")
+    else:
+        st.warning("📣 Nothing is published for agents yet. Saved versions are drafts: the MCP server serves only "
+                   "a version you publish here.")
     st.dataframe(pd.DataFrame([v.as_row() for v in hist]).drop(columns=["path"]), hide_index=True,
                  use_container_width=True)
     labels = {v.path: v.label() for v in hist}
@@ -131,7 +141,7 @@ def versions_tab(onto: dict, token: str | None, on_load: Callable[[str, str], No
     a = c1.selectbox("Version", paths, format_func=labels.get, key=f"vt_a_{k}")
     b = c2.selectbox("Compare with", paths, index=min(1, len(paths) - 1), format_func=labels.get, key=f"vt_b_{k}")
     va = next(v for v in hist if v.path == a)
-    b1, b2, b3, b4 = st.columns(4)
+    b1, b2, b3, b4, b5 = st.columns(5)
     if b1.button("Compare", use_container_width=True, disabled=a == b):
         try:
             ss.vt_diff = store.diff(store.load(b, token), store.load(a, token),
@@ -158,6 +168,19 @@ def versions_tab(onto: dict, token: str | None, on_load: Callable[[str, str], No
                            mime="application/x-yaml", use_container_width=True, key=f"vt_dl_{a}")
     except Exception as e:  # noqa: BLE001
         b4.caption(f"Cannot read: {str(e)[:80]}")
+    is_pub = bool(pub) and pub.get("path") == va.path
+    if b5.button("📣 Published" if is_pub else "📣 Publish to agents", use_container_width=True,
+                 disabled=is_pub or va.kind != store.OSSIE or bool(va.errors),
+                 help="Make this version the one agents read over MCP. Only an Ossie version with no validation "
+                      "errors can be published."):
+        try:
+            info = store.publish(va, token, author=current_user())
+            forget_store_cache()
+            st.success(f"Published version {store.pretty_stamp(info['version'])}. Agents pick it up within "
+                       "the MCP server's refresh time (5 minutes by default).")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(str(e))
     if ss.get("vt_diff"):
         st.code(ss.vt_diff, language="diff")
 

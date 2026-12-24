@@ -1,5 +1,5 @@
 # Ontology Studio
-![Uploading image.png…]()
+
 
 **Turn a set of tables into a governed, portable semantic layer: an editable ontology, an [Apache Ossie](https://github.com/apache/ossie) semantic model, Databricks metric views, and a versioned model store, deployed next to the data in Unity Catalog.**
 

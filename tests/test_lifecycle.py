@@ -177,3 +177,54 @@ def test_metric_view_builder_suggests_composes_and_checks():
     onto["metric_views"] = {"v": {"fact": "store_sales", "target": "c.s.v", "view": ok}}
     back = ossie.to_ontology(ossie.from_ontology(onto)[0], "x.yaml")
     assert back["metric_views"]["v"]["view"] == ok
+
+
+# --------------------------------------------------------------------------- publishing for agents
+def test_saving_is_a_draft_until_a_version_is_published(tmp_path, monkeypatch):
+    _use_store(tmp_path, monkeypatch)
+    text = SAMPLE.read_text(encoding="utf-8")
+    v1 = store.save(text, "Sales", None, note="first")
+    assert store.published_info("sales", None) is None
+    assert not (tmp_path / "sales" / store.PUBLISHED).exists()        # a save alone never reaches agents
+    info = store.publish(v1, None, author="a@x.com")
+    assert info["version"] == v1.version and info["published_by"] == "a@x.com"
+    v2 = store.save(text.replace("store sales", "shop sales", 1), "Sales", None, note="work in progress")
+    assert (tmp_path / "sales" / store.PUBLISHED).read_text() == text  # agents still read v1
+    assert (tmp_path / "sales" / "latest.ossie.yaml").read_text() == store.load(v2.path, None)
+    assert store.published_info("sales", None)["path"] == v1.path
+
+
+def test_publishing_refuses_broken_models_and_studio_ontologies(tmp_path, monkeypatch):
+    _use_store(tmp_path, monkeypatch)
+    broken = (ROOT / "samples" / "ossie" / "broken_example.ossie.yaml").read_text(encoding="utf-8")
+    v = store.save(broken, "Broken", None)
+    import pytest
+    with pytest.raises(ValueError, match="validation error"):
+        store.publish(v, None)
+    o = store.save("classes: {}\nobject_properties: {}\n", "Broken", None, kind=store.ONTOLOGY)
+    with pytest.raises(ValueError, match="Ossie"):
+        store.publish(o, None)
+    assert store.published_info("broken", None) is None
+
+
+def test_mcp_server_serves_only_the_published_version(tmp_path, monkeypatch):
+    import importlib
+
+    import pytest
+    pytest.importorskip("mcp")
+    _use_store(tmp_path, monkeypatch)
+    monkeypatch.setenv("ONTOLOGY_MODEL", "sales")
+    monkeypatch.delenv("ALLOW_UNPUBLISHED", raising=False)
+    sys.path.insert(0, str(ROOT / "mcp_server"))
+    app = importlib.import_module("app") if "app" not in sys.modules else importlib.reload(sys.modules["app"])
+    text = SAMPLE.read_text(encoding="utf-8")
+    v1 = store.save(text, "Sales", None)
+    with pytest.raises(RuntimeError, match="No published version"):
+        app.load()
+    monkeypatch.setenv("ALLOW_UNPUBLISHED", "true")                   # local testing fallback
+    assert app.load()["classes"]
+    monkeypatch.delenv("ALLOW_UNPUBLISHED")
+    store.publish(v1, None)
+    assert "shop sales" not in str(app.load())
+    store.save(text.replace("store sales", "shop sales", 1), "Sales", None)  # a newer draft
+    assert "shop sales" not in str(app.load())                               # agents still get the published one

@@ -10,9 +10,9 @@ Two Databricks Apps share one Unity Catalog Volume:
    │ ontology-studio (Streamlit)│                │ mcp-ontology-studio (FastMCP)    │
    │ build, govern, 🧭 Manager  │                │ ontology_search … create_page    │
    └──────┬───────────┬────────┘                 └───────┬───────────────┬─────────┘
-          │ save       │ merge inbox                       │ read latest    │ write drafts / feedback / audit
+          │ save       │ merge inbox                       │ read published │ write drafts / feedback / audit
           ▼            ▼                                   ▼                ▼
-   /Volumes/<cat>/ontology/store/<model>/versions/…   latest.ossie.yaml   agent_inbox/*.json
+   /Volumes/<cat>/ontology/store/<model>/versions/…   published.ossie.yaml   agent_inbox/*.json
           │
           ├─ SQL warehouse (profiling, Ask, benchmarks, query history)   ├─ Foundation Model endpoint
           └─ Databricks Pages API /api/2.0/knowledge/pages (optional ☁️ Unity sync)
@@ -33,7 +33,7 @@ Placeholders: `<cat>` = catalog for the store (e.g. `main`), `<model>` = model f
 |---|---|
 | CLI logged in | `databricks auth login --profile <profile>`, then `databricks current-user me -p <profile>` |
 | Volume store exists | `CREATE VOLUME IF NOT EXISTS <cat>.ontology.store` |
-| A model is saved | In the studio, save the model in **🕘 Versions**. The MCP app needs `<model>/latest.ossie.yaml` |
+| A model is published | In the studio, save the model in **🕘 Versions**, then press **📣 Publish to agents** on that version. The MCP app reads only `<model>/published.ossie.yaml`; saved drafts never reach agents |
 | SQL warehouse and Foundation Model endpoint | Same ones the current app uses (`sql-warehouse` resource, `FM_ENDPOINT_NAME`) |
 | Pages API (optional) | Open Ontology Manager in Databricks (Discover page or Genie › Ontology). Note each domain's id for ☁️ Unity sync |
 

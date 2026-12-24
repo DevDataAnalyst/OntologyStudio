@@ -786,6 +786,14 @@ class Expr:
     fields: frozenset    # case-folded declared field names of the enclosing dataset
     path: tuple
     superseded_by: str | None = None
+    columns: tuple = ()  # (source column, field) pairs, case-folded, for fields that are a bare column
+
+    def to_fields(self, name: str) -> str:
+        """A name in a warehouse dialect may be a field or the source column behind one: return the field."""
+        key = name.casefold()
+        if self.dialect == PORTABLE_DIALECT or key in self.fields:
+            return key
+        return dict(self.columns).get(key, key)
 
     def label(self, model_name: str) -> str:
         who = {"field": "Field", "dataset_metric": "Metric", "model_metric": "Metric"}[self.kind]
@@ -798,7 +806,7 @@ def _field_names(ds: dict) -> frozenset:
                      if isinstance(f.get("name"), str) and f["name"])
 
 
-def _exprs_of(member: dict, kind: str, dataset: str, fields: frozenset, path: tuple):
+def _exprs_of(member: dict, kind: str, dataset: str, fields: frozenset, path: tuple, columns: tuple = ()):
     e = member.get("expression")
     if not isinstance(e, dict):
         return
@@ -812,19 +820,38 @@ def _exprs_of(member: dict, kind: str, dataset: str, fields: frozenset, path: tu
             continue
         yield Expr(kind, dataset, name, d["dialect"], d["expression"], fields,
                    path + ("expression", "dialects", i),
-                   superseded_by=sql if d["dialect"] == PORTABLE_DIALECT and isinstance(sql, str) else None)
+                   superseded_by=sql if d["dialect"] == PORTABLE_DIALECT and isinstance(sql, str) else None,
+                   columns=columns)
+
+
+_BARE_COLUMN = re.compile(r'^\s*[`"\[]?([A-Za-z_][A-Za-z0-9_]*)[`"\]]?\s*$')
+
+
+def _column_map(ds: dict) -> tuple:
+    """(source column, field) pairs for the dataset's fields whose expression is just a column, so a metric written in a
+    warehouse dialect (DATABRICKS, SNOWFLAKE ...) may use the physical column names an agent runs against."""
+    out = []
+    for f in _dicts(ds.get("fields")):
+        e, name = f.get("expression"), f.get("name")
+        if not isinstance(e, dict) or not isinstance(name, str):
+            continue
+        m = _BARE_COLUMN.match(e["sql"]) if isinstance(e.get("sql"), str) else None
+        if m and m[1].casefold() != name.casefold():
+            out.append((m[1].casefold(), name.casefold()))
+    return tuple(out)
 
 
 def iter_expressions(model: dict, pre: tuple = ()):
     for i, ds in enumerate(_dicts(model.get("datasets"))):
         dname = ds.get("name", "<unnamed>")
         names = _field_names(ds)
+        cols = _column_map(ds)
         for j, f in enumerate(_as_list(ds.get("fields"))):
             if isinstance(f, dict):
                 yield from _exprs_of(f, "field", dname, names, pre + ("datasets", i, "fields", j))
         for j, m in enumerate(_as_list(ds.get("metrics"))):
             if isinstance(m, dict):
-                yield from _exprs_of(m, "dataset_metric", dname, names, pre + ("datasets", i, "metrics", j))
+                yield from _exprs_of(m, "dataset_metric", dname, names, pre + ("datasets", i, "metrics", j), cols)
     for i, m in enumerate(_as_list(model.get("metrics"))):
         if isinstance(m, dict):
             yield from _exprs_of(m, "model_metric", "", frozenset(), pre + ("metrics", i))
@@ -1075,7 +1102,7 @@ def _check_scope(model, pre, add):
                 uses_source = True
             elif len(parts) > 1 and parts[0]:
                 qualifiers.add(parts[0])
-            elif parts and parts[0].casefold() not in e.fields:
+            elif parts and e.to_fields(parts[0]) not in e.fields:
                 undeclared.add(parts[0])
         label = f"Dataset-scoped metric '{e.dataset}.{e.name}' ({e.dialect})"
         if qualifiers:
@@ -1223,14 +1250,14 @@ def _predicate(node) -> str:
     return f"NOT({token})" if neg else token
 
 
-def _signature(tree) -> tuple:
+def _signature(tree, name_of=str.lower) -> tuple:
     aggs = []
     for a in tree.find_all(exp.AggFunc):
         name = type(a).__name__.upper()
         if isinstance(a.this, exp.Distinct):
             name += "|DISTINCT"
         aggs.append(name)
-    cols = frozenset(c.name.lower() for c in tree.find_all(exp.Column) if c.name)
+    cols = frozenset(name_of(c.name).lower() for c in tree.find_all(exp.Column) if c.name)
     consts = set()
     for n in tree.find_all(exp.Mul, exp.Div, exp.Add, exp.Sub):
         for side in (n.this, n.args.get("expression")):
@@ -1266,7 +1293,7 @@ def _check_drift(model, pre, add):
             tree, err = parse_sql(e.text, e.dialect)
             if tree is None or err:
                 continue
-            parsed.append((e.dialect, _signature(tree)))
+            parsed.append((e.dialect, _signature(tree, e.to_fields)))
             for call in _impure(tree):
                 add("warning", "Purity", f"{e.label(mname)} calls {call}(), which is not a reproducible read.",
                     e.path, "Metrics should give the same answer for the same data; pass dates as filters.")

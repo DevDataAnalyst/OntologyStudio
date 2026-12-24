@@ -41,3 +41,22 @@ Adapted directly from NVIDIA Auto Ontology (auto_ontology/, Apache-2.0):
   semantic/date_format.py).
 
 The Apache Ossie schemas under modules/ossie/schemas/ carry their own LICENSE and NOTICE.
+
+business-objects-universe-extractor - https://github.com/starschema/business-objects-universe-extractor
+Copyright (c) 2006,2022 Starschema Ltd. Licensed under the MIT License:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+  copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+  Full text: tools/sapbo-sl-extractor/LICENSE-starschema.
+
+Adapted parts.
+- tools/sapbo-sl-extractor: the Semantic Layer SDK logon, universe retrieval from the CMS, loading of the business
+  layer and data foundation, the recursive business layer walk, folder paths, the universe list CMS query and the
+  Maven dependency layout (from ExtractBOBJMetaData.java, BOMetaDataExtraction.java and pom.xml), extended to
+  write the data foundation and object SQL.
+- modules/sapbo/live.py: the same universe listing query and recursive outline walk over the BO REST API, and a
+  reader for the extractor's original JSON output.

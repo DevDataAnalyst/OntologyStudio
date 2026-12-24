@@ -11,7 +11,7 @@ import streamlit as st
 
 from modules import rule_engine_ui, sapbo_analyze_ui
 from modules.sapbo import bundle as bnd
-from modules.sapbo import consume, enrich, pdf_import, pipeline, recon, to_mv, to_ossie
+from modules.sapbo import consume, enrich, live, pdf_import, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
 
 KEY = "sapbo"
@@ -21,19 +21,17 @@ def sidebar(on_databricks: bool) -> dict:
     """Sidebar inputs for the SAP BO source. Returns the selection; runs the pipeline on click."""
     ss = st.session_state
     mode = st.radio("Extract bundle", ["Synthetic CNR Finance sample", "Upload a bundle (.zip)",
-                                       DOCS_MODE, "BO server (REST)"],
+                                       DOCS_MODE, LIVE_MODE],
                     key="sapbo_mode", help="A bundle is what the extractor captured from BusinessObjects: Universe, "
                                            "10 reports with their SQL, and the BO → Unity Catalog table mapping. "
                                            "Universe documents are the PDF/TXT prints of UDT or IDT universes.")
     up = None
     if mode == DOCS_MODE:
         return _docs_sidebar(mode)
+    if mode == LIVE_MODE:
+        return _live_sidebar(mode, on_databricks)
     if mode == "Upload a bundle (.zip)":
         up = st.file_uploader("Extract bundle", type=["zip"], key="sapbo_zip")
-    elif mode == "BO server (REST)":
-        st.info("Live extraction needs network access from the app to the BO server and a BO service account. "
-                "Run an extractor where BO is reachable, package the bundle as described in "
-                "docs/sapbo/extract-bundle.md and upload it here.")
     c1, c2 = st.columns(2)
     catalog = c1.text_input("Target catalog", value="cnfinance", key="sapbo_catalog")
     schema = c2.text_input("Target schema", value="semantic", key="sapbo_schema")
@@ -125,6 +123,7 @@ def _sources() -> list[dict]:
 
 
 DOCS_MODE = "Universe documents (PDF: UDT / IDT)"
+LIVE_MODE = "BO server (live, no upload)"
 LAYER_ICON = {True: "✅", False: "⛔"}
 SHORT = {"missing_data_foundation": "Data Foundation PDF missing: no joins or table definitions, so no "
                                     "relationships. Add it, or convert anyway (details in 1 · Extract).",
@@ -217,6 +216,132 @@ def _docs_sidebar(mode: str) -> dict:
     return {"mode": mode}
 
 
+def _env(name: str, default: str = "") -> str:
+    import os
+    return os.getenv(name, default)
+
+
+def _live_sidebar(mode: str, on_databricks: bool) -> dict:
+    """Pull a universe and its Webi documents straight from the BO server (REST), optionally adding the Semantic
+    Layer SDK extract (Data Foundation + object SQL) from a Unity Catalog Volume or folder. No zip to upload."""
+    ss = st.session_state
+    url = st.text_input("BO RESTful web services URL", value=_env("BO_REST_URL"), key="sapbo_live_url",
+                        placeholder="https://bo.example.com:6405/biprws",
+                        help="The app must reach this host. In Databricks Apps that usually needs the "
+                             "workspace's network egress to allow it.")
+    c1, c2 = st.columns(2)
+    user = c1.text_input("BO user", value=_env("BO_USER"), key="sapbo_live_user")
+    pwd = c2.text_input("Password", value=_env("BO_PASSWORD"), type="password", key="sapbo_live_pwd",
+                        help="Or set BO_PASSWORD from a Databricks secret in app.yaml.")
+    c1, c2 = st.columns(2)
+    env_auth = _env("BO_AUTH", "secEnterprise")
+    auth = c1.selectbox("Authentication", live.AUTH_TYPES, key="sapbo_live_auth",
+                        index=live.AUTH_TYPES.index(env_auth) if env_auth in live.AUTH_TYPES else 0)
+    verify = c2.checkbox("Verify TLS", value=_env("BO_VERIFY_TLS", "true").lower() != "false",
+                         key="sapbo_live_verify")
+    if st.button("Connect and list universes", use_container_width=True, key="sapbo_live_connect"):
+        try:
+            c = live.Client(url, verify=verify)
+            c.logon(user, pwd, auth)
+            ss["sapbo_live_unis"] = c.universes()
+            c.logoff()
+            if not ss["sapbo_live_unis"]:
+                st.warning("Connected, but this user sees no universes.")
+        except Exception as e:  # noqa: BLE001
+            ss.pop("sapbo_live_unis", None)
+            st.error(f"Couldn't connect: {e}")
+    unis = ss.get("sapbo_live_unis") or []
+    if not unis:
+        _set_sources(mode, [])
+        st.caption("Needs BI 4.2 SP5+ or 4.3 (RESTful web services on, usually port 6405 or 8080). See "
+                   "docs/sapbo/live-extraction.md.")
+        return {"mode": mode}
+    labels = {f"{u['name']} ({u['type']}, id {u['id']})": u for u in unis}
+    pick = labels[st.selectbox("Universe", list(labels), key="sapbo_live_pick")]
+    with st.expander("Extraction options", expanded=False):
+        inc = st.checkbox("Include Web Intelligence documents built on it", value=True, key="sapbo_live_reps")
+        c1, c2 = st.columns(2)
+        max_r = c1.number_input("Max documents", 1, 500, 25, key="sapbo_live_maxr", disabled=not inc)
+        rfilter = c2.text_input("Name contains", key="sapbo_live_rfilter", disabled=not inc)
+        sdk_path = st.text_input("Semantic Layer SDK extract (optional)", value=_env("BO_SDK_EXTRACT"),
+                                 key="sapbo_live_sdk",
+                                 placeholder="/Volumes/main/sapbo/extracts/CNR_Finance/universe.json",
+                                 help="universe.json written by tools/sapbo-sl-extractor (Data Foundation + "
+                                      "object SQL), or the Starschema extractor's JSON. A folder is read as "
+                                      "<folder>/<universe name>/universe.json.")
+        c1, c2 = st.columns(2)
+        dialect = c1.selectbox("Source SQL dialect", ["", "oracle", "tsql", "teradata", "postgres", "mysql",
+                                                      "snowflake", "bigquery", "hana"], key="sapbo_live_dialect",
+                               help="Empty: from the SDK extract, else Oracle.")
+        target = c2.text_input("Map BO tables to schema", key="sapbo_live_target", placeholder="cnfinance.silver",
+                               help="Each BO table becomes <this schema>.<table name in lower case>. Empty: "
+                                    "placeholder sources you can fix later.")
+    catalog, schema = _targets()
+    if st.button("Extract from BO", use_container_width=True, key="sapbo_live_extract"):
+        try:
+            sdk = _read_sdk(sdk_path, pick["name"], on_databricks) if sdk_path.strip() else None
+            c = live.Client(url, verify=verify)
+            c.logon(user, pwd, auth)
+            box = st.status("Extracting from BusinessObjects…", expanded=False)
+            try:
+                b = live.extract(c, pick, include_reports=inc, max_reports=int(max_r), report_filter=rfilter,
+                                 sdk=sdk, dialect=dialect, target_schema=target.strip() or None,
+                                 progress=lambda m: box.write(m))
+            finally:
+                c.logoff()
+            box.update(label=f"Extracted {b['universe']['name']}: {len(b['universe']['businessLayer']['items'])} "
+                             f"objects, {len(b['universe']['dataFoundation'].get('tables', []))} tables, "
+                             f"{len(b['reports'])} documents", state="complete")
+            ss["sapbo_live_bundle"] = b
+            ss.pop(KEY, None)
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Extraction failed: {e}")
+    b = ss.get("sapbo_live_bundle")
+    if not b:
+        _set_sources(mode, [])
+        return {"mode": mode}
+    sig = ("live", b["manifest"]["extracted_at"], b["universe"]["id"])
+    _set_sources(mode, [{"name": b["universe"]["name"], "bundle": b, "sig": sig}])
+    for w in b["manifest"]["document_import"]["warnings"]:
+        if w["severity"] == "error":
+            st.warning(SHORT_LIVE.get(w["code"], w["message"]), icon="⚠️")
+    st.download_button("Download this extract as a bundle (.zip)", bnd.to_zip(b),
+                       f"{b['universe']['name']}_bundle.zip", "application/zip", use_container_width=True,
+                       help="For audit or to rerun offline; not needed to continue.")
+    if st.button("Run SAP BO pipeline", type="primary", use_container_width=True, key="sapbo_live_run"):
+        try:
+            ss[KEY] = pipeline.run(b, catalog, schema, True)
+            ss["sapbo_view"] = True
+            ss.pop("sapbo_recon", None)
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Pipeline failed: {e}")
+    if ss.get(KEY) is not None:
+        ss.setdefault("sapbo_view", True)
+        st.toggle("Show the SAP BO workspace", key="sapbo_view")
+    return {"mode": mode}
+
+
+SHORT_LIVE = {"missing_data_foundation": "No Data Foundation: BO REST doesn't expose tables and joins. Add the "
+                                         "SDK extract under Extraction options for relationships."}
+
+
+def _read_sdk(path: str, universe_name: str, on_databricks: bool) -> dict:
+    """SDK extract from a /Volumes path or a local path; a folder means <folder>/<universe>/universe.json."""
+    from modules import store
+    p = path.strip().rstrip("/")
+    token = None
+    if on_databricks:
+        from modules.db_connection import get_user_token
+        token = get_user_token()
+    cands = [p] if p.lower().endswith(".json") else \
+        [f"{p}/{live._display_name(universe_name)}/universe.json", f"{p}/universe.json"]
+    for c in cands:
+        text = store.read_or_none(c, token)
+        if text:
+            return live.read_sdk(text)
+    raise live.BOError(f"No SDK extract at {' or '.join(cands)}.")
+
+
 def _all_ossie_zip(imp: dict, catalog: str, schema: str) -> bytes:
     import io
     import zipfile
@@ -237,15 +362,19 @@ def _doc_import_panel(sir: dict) -> None:
     ext = sir["universe"].get("extraction")
     if not ext:
         return
-    st.markdown(f"**Built from {ext['tool']} universe documents:** {', '.join(ext['files'])}")
+    if ext.get("source") == "live":
+        st.markdown(f"**Extracted live from {ext.get('server') or 'the BO server'}**")
+    else:
+        st.markdown(f"**Built from {ext['tool']} universe documents:** {', '.join(ext['files'])}")
     c = st.columns(2)
     c[0].markdown("Layers found: " + (", ".join(ext["layers_found"]) or "none"))
     c[1].markdown("Missing: " + (", ".join(ext["layers_missing"]) or "nothing"))
     show = {"error": st.error, "warning": st.warning, "info": st.info}
     for w in ext["warnings"]:
         show.get(w["severity"], st.info)(w["message"])
-    st.caption("No Web Intelligence reports come with universe documents, so report coverage, report "
-               "calculations and reconciliation stay empty.")
+    if ext.get("source") != "live":
+        st.caption("No Web Intelligence reports come with universe documents, so report coverage, report "
+                   "calculations and reconciliation stay empty.")
 
 
 def _df(rows, cols=None):
@@ -265,7 +394,7 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_ru
     st.title("SAP BusinessObjects → Ossie → Metric views")
     sources = _sources()
     if res is None and sources:
-        st.caption("Your upload is loaded. Explore its metadata below, then **Run SAP BO pipeline** in the sidebar "
+        st.caption("Your BO metadata is loaded. Explore its metadata below, then **Run SAP BO pipeline** in the sidebar "
                    "for the conversion steps (Extract · Normalize · Enrich · Ossie · Metric views · Power BI · "
                    "Reconcile).")
         tab, tab_rules = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine"])

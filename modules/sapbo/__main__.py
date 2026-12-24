@@ -5,15 +5,19 @@ CLI for the SAP BO POC pipeline (no Databricks needed for the deterministic stag
   python -m modules.sapbo fixture samples/sapbo/cnr_finance # regenerate the synthetic bundle
   python -m modules.sapbo docs a_BL.pdf a_DF.pdf b.pdf -o runs/docs [--mapping map.csv]
                                                            # UDT/IDT universe PDFs -> one Ossie model per universe
+  python -m modules.sapbo live --url https://bo:6405/biprws --user svc_ossie --universe "CNR Finance" -o runs/live
+                                                           # pull straight from the BO server (BO_PASSWORD env);
+                                                           # --list shows universes, --sdk adds the SL SDK extract
   python -m modules.sapbo recon [BUNDLE] --profile <databricks-cli-profile> --warehouse <id>
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
-from . import bundle, fixture, pdf_import, pipeline, recon
+from . import bundle, fixture, live, pdf_import, pipeline, recon
 
 
 def main(argv=None) -> int:
@@ -39,7 +43,27 @@ def main(argv=None) -> int:
     d.add_argument("--mapping", help="CSV bo_table,uc_table")
     d.add_argument("--catalog", default="cnfinance")
     d.add_argument("--schema", default="semantic")
+    lv = sub.add_parser("live", help="extract a universe (+ Webi documents) from a BO server, no zip needed")
+    lv.add_argument("--url", default=os.getenv("BO_REST_URL"), help="BO RESTful web services URL")
+    lv.add_argument("--user", default=os.getenv("BO_USER"))
+    lv.add_argument("--auth", default=os.getenv("BO_AUTH", "secEnterprise"), choices=live.AUTH_TYPES)
+    lv.add_argument("--insecure", action="store_true", help="don't verify the server's TLS certificate")
+    lv.add_argument("--list", action="store_true", help="list the universes and stop")
+    lv.add_argument("--universe", help="name, id or CUID")
+    lv.add_argument("--sdk", help="universe.json from tools/sapbo-sl-extractor (or the Starschema JSON)")
+    lv.add_argument("--no-reports", action="store_true")
+    lv.add_argument("--max-reports", type=int, default=25)
+    lv.add_argument("--report-filter", default="")
+    lv.add_argument("--dialect", default="")
+    lv.add_argument("--target-schema", help="map BO tables to <catalog.schema>.<table>")
+    lv.add_argument("-o", "--out", default="runs/live")
+    lv.add_argument("--run", action="store_true", help="also run the pipeline into <out>/run")
+    lv.add_argument("--catalog", default="cnfinance")
+    lv.add_argument("--schema", default="semantic")
     a = ap.parse_args(argv)
+
+    if a.cmd == "live":
+        return _live(a)
 
     if a.cmd == "docs":
         import pathlib
@@ -89,6 +113,41 @@ def main(argv=None) -> int:
     for row in rows:
         print(json.dumps(row, default=str))
     print(json.dumps(recon.summary(rows)))
+    return 0
+
+
+def _live(a) -> int:
+    import getpass
+    import pathlib
+    pwd = os.getenv("BO_PASSWORD") or getpass.getpass("BO password: ")
+    c = live.Client(a.url, verify=not a.insecure)
+    c.logon(a.user, pwd, a.auth)
+    try:
+        unis = c.universes()
+        if a.list or not a.universe:
+            for u in unis:
+                print(f"{u['id']}\t{u['type']}\t{u['name']}\t{u.get('cuid') or ''}")
+            return 0
+        sdk = live.read_sdk(pathlib.Path(a.sdk).read_text(encoding="utf-8-sig")) if a.sdk else None
+        b = live.extract(c, live.pick_universe(unis, a.universe), include_reports=not a.no_reports,
+                         max_reports=a.max_reports, report_filter=a.report_filter, sdk=sdk, dialect=a.dialect,
+                         target_schema=a.target_schema, progress=lambda m: print(m, file=sys.stderr))
+    finally:
+        c.logoff()
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for key in ("manifest", "universe", "mapping"):
+        (out / f"{key}.json").write_text(json.dumps(b[key], indent=2), encoding="utf-8")
+    (out / "reports").mkdir(exist_ok=True)
+    for r in b["reports"]:
+        (out / "reports" / f"{r['id']}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
+    summary = {"out": str(out), **b["manifest"]["counts"],
+               "warnings": [f"{w['severity']}: {w['code']}" for w in b["manifest"]["document_import"]["warnings"]]}
+    if a.run:
+        res = pipeline.run(b, a.catalog, a.schema)
+        summary["run"] = str(pipeline.write_run(res, out / "run"))
+        summary["ossie"] = res["ossie_validation"]["headline"]
+    print(json.dumps(summary, indent=2))
     return 0
 
 

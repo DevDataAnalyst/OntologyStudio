@@ -1,8 +1,8 @@
 # SAP BusinessObjects extract bundle
 
 The SAP BO workspace (Connect → Non-Databricks → **SAP BusinessObjects**) reads an *extract bundle*: a folder or `.zip`
-holding what an extractor captured from BusinessObjects. The app never connects to a BO server itself; run the
-extractor where BO is reachable and upload the bundle. The synthetic **CNR Finance** bundle in
+holding what an extractor captured from BusinessObjects. The app can also build the bundle itself, straight from the
+BO server, with no zip to upload: see [live-extraction.md](live-extraction.md). The synthetic **CNR Finance** bundle in
 [`samples/sapbo/cnr_finance`](../../samples/sapbo/cnr_finance) shows every file (regenerate it with
 `python -m modules.sapbo fixture samples/sapbo/cnr_finance`).
 

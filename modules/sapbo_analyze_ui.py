@@ -56,7 +56,7 @@ def _get(sources: list[dict]) -> dict | None:
 def analyze_tab(sources: list[dict]) -> None:
     a = _get(sources)
     if a is None:
-        st.info("Load an extract bundle or universe documents in the sidebar to analyse their metadata.")
+        st.info("Load an extract bundle or universe documents above to analyse their metadata.")
         return
     _header(a)
     view = st.segmented_control("View", VIEWS, default="Overview", key="sapbo_an_view",

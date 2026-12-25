@@ -1,6 +1,6 @@
 # Live extraction from a BO server (no zip upload)
 
-Sidebar: **Connect → Non-Databricks → SAP BusinessObjects → BO server (live, no upload)**.
+On the **New model** page: **Non-Databricks → SAP BusinessObjects → BO server (live, no upload)**.
 
 1. Enter the BO RESTful web services URL (e.g. `https://bo.example.com:6405/biprws`), user, password and
    authentication type (Enterprise, LDAP, Windows AD, SAP). **Connect and list universes** logs on

@@ -5,8 +5,8 @@ rules are data, not code: you can read them, switch them on and off, edit them, 
 use it again on the next source. The built-in set is
 [`modules/rules/default.rules.yaml`](../../modules/rules/default.rules.yaml).
 
-It sits in its own **⚙️ Rule Engine** tab in three places: the **① Create New Model** landing page, the studio tabs
-once a model is open, and the SAP BusinessObjects workspace.
+It has its own **Rule Engine** page (under **Build** in the sidebar), which works with or without an open model, and a
+**⚙️ Rule Engine** tab in the SAP BusinessObjects workspace.
 
 ## Inputs
 
@@ -45,7 +45,7 @@ Metadata JSON shape (only `tables` is required):
    objects, tables that end up with no primary key, catalog inputs with no metrics. **Add** puts the suggestion in
    the rule set.
 
-## The tab
+## The page
 
 | View | What you do there |
 |---|---|

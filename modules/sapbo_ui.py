@@ -33,9 +33,12 @@ def sidebar(on_databricks: bool) -> dict:
     if mode == "Upload a bundle (.zip)":
         up = st.file_uploader("Extract bundle", type=["zip"], key="sapbo_zip")
     c1, c2 = st.columns(2)
-    catalog = c1.text_input("Target catalog", value="cnfinance", key="sapbo_catalog")
-    schema = c2.text_input("Target schema", value="semantic", key="sapbo_schema")
-    report_metrics = st.checkbox("Include report-level calculations in the metric views", value=True,
+    st.session_state.setdefault("sapbo_catalog", "cnfinance")     # not value=: the app restores these keys
+    st.session_state.setdefault("sapbo_schema", "semantic")
+    catalog = c1.text_input("Target catalog", key="sapbo_catalog")
+    schema = c2.text_input("Target schema", key="sapbo_schema")
+    ss.setdefault("sapbo_rm", True)
+    report_metrics = st.checkbox("Include report-level calculations in the metric views",
                                  key="sapbo_rm", help="Off: only Universe measures become governed metrics; "
                                                       "report variables stay in the gap report.")
     loaded = _load_upload(up) if up is not None else []
@@ -135,8 +138,10 @@ SHORT = {"missing_data_foundation": "Data Foundation PDF missing: no joins or ta
 
 def _targets():
     c1, c2 = st.columns(2)
-    catalog = c1.text_input("Target catalog", value="cnfinance", key="sapbo_catalog")
-    schema = c2.text_input("Target schema", value="semantic", key="sapbo_schema")
+    st.session_state.setdefault("sapbo_catalog", "cnfinance")     # not value=: the app restores these keys
+    st.session_state.setdefault("sapbo_schema", "semantic")
+    catalog = c1.text_input("Target catalog", key="sapbo_catalog")
+    schema = c2.text_input("Target schema", key="sapbo_schema")
     return catalog, schema
 
 
@@ -394,7 +399,7 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_ru
     st.title("SAP BusinessObjects → Ossie → Metric views")
     sources = _sources()
     if res is None and sources:
-        st.caption("Your BO metadata is loaded. Explore its metadata below, then **Run SAP BO pipeline** in the sidebar "
+        st.caption("Your BO metadata is loaded. Explore its metadata below, then **Run SAP BO pipeline** above "
                    "for the conversion steps (Extract · Normalize · Enrich · Ossie · Metric views · Power BI · "
                    "Reconcile).")
         tab, tab_rules = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine"])
@@ -408,7 +413,7 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_ru
         with tab_rules:
             rule_engine_ui.rule_engine_tab(None, None, open_rules_model)
         tab_start.markdown(
-            "Pick an **extract bundle** in the sidebar and **Run SAP BO pipeline**. The synthetic *CNR Finance* "
+            "Pick an **extract bundle** above and **Run SAP BO pipeline**. The synthetic *CNR Finance* "
             "Universe (10 Web Intelligence reports over the `cnfinance` catalog) is built in, so every step works "
             "without a BusinessObjects server.\n\n"
             "The pipeline parses the Universe and the report SQL, normalizes them into datasets, relationships, "

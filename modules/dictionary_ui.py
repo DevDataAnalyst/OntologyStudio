@@ -233,7 +233,7 @@ def _table_detail(onto, cid, card, runner, uc_runner, on_databricks):
             if ex:
                 st.markdown("**Who to ask:** " + ", ".join(f"{e['person']} ({e['snippet_uses']} uses)" for e in ex))
         else:
-            st.caption("No learned usage yet: learn from query history in the Knowledge tab.")
+            st.caption("No learned usage yet: learn from query history on the Knowledge page.")
         words = {cid.lower(), card["table"].lower(), str(onto["classes"][cid].get("label", "")).lower()}
         pages = [p for p in onto.get("pages", []) if p.get("status") != "deprecated" and
                  (cid in (p.get("classes") or []) or any(w and w in f"{p.get('title', '')} {p.get('body', '')}".lower()

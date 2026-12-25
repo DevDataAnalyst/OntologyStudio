@@ -1,7 +1,7 @@
 # SAP BO universe documents (UDT / IDT PDFs) → Apache Ossie
 
 Use this when you have the universe *documentation* (PDF, TXT or HTML) instead of an [extract bundle](extract-bundle.md).
-In the app: **① Create New Model → 0 · Non-Databricks → SAP BusinessObjects → Universe documents (PDF: UDT / IDT)**,
+In the app: **New model → Non-Databricks → SAP BusinessObjects → Universe documents (PDF: UDT / IDT)**,
 then drop every file at once. CLI: `python -m modules.sapbo docs <files>... -o runs/docs [--mapping map.csv]`.
 
 ## What to ask the BO team for

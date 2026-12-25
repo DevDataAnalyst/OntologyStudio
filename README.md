@@ -27,7 +27,7 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 
 ## Contents
 
-- [The three sections: the lifecycle of a semantic model](#the-three-sections-the-lifecycle-of-a-semantic-model)
+- [Navigation: one grouped sidebar](#navigation-one-grouped-sidebar)
 - [Source types: Databricks and Non-Databricks](#source-types-databricks-and-non-databricks)
 - [Walkthrough](#walkthrough)
 - [Features](#features): [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Rule Engine](#rule-engine-yaml-rules-from-metadata-to-ossie) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets)
@@ -43,15 +43,23 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 
 ---
 
-## The three sections: the lifecycle of a semantic model
+## Navigation: one grouped sidebar
 
-The page opens with a switcher with three sections. The sidebar and the tabs below change with the section; the open model stays loaded when you switch, so you can build in ①, save, and deploy in ③ without reloading anything.
+Every view is a page in a grouped sidebar, so only the open view runs and each one has its own link (for example `/network` or `/dictionary`). The open model stays loaded as you move between pages. Under the pages, a card names the open model and where it came from, with **Change source**, plus ✨ Genie and Help.
 
-| Section | Use it to | Sidebar | Main panel |
-|---|---|---|---|
-| **① Create New Model** | build a new model from tables | **0 · Source type**, **1 · Connect**, **2 · Analyze**, **3 · Semantic layer (optional)**, then **Analyze & build** | The full editor: Network, Domains, ✏️ YAML form editor, Ontology YAML, Apache Ossie (with **💾 Publish to the Volume store**), 🕘 Versions, Metric views, Semantic layer, Knowledge, Review queue, Tables, Ask, Monitor. |
-| **② Review & Update Existing Model** | change a semantic model you already have | **0 · Source type**, **1 · Open model** (*Volume store*, *Upload* or *Paste*), **2 · Semantic layer (optional)**, then **Open version** / **Load Ossie model** / **Open pasted YAML** | Before anything is open: a list of every model and version in the store. After: the same tabs as ①, including **🕘 Versions**. |
-| **③ Deploy to Databricks** | put a model into Unity Catalog next to its tables | a short note | The deploy page: pick the model, set the target, tick the options, preview every file and SQL statement, **🚀 Deploy**, then see the result and earlier deployments. |
+| Group | Pages |
+|---|---|
+| **Build** | **New model** (was ① Create New Model) · **Open saved model** (was ② Review & Update Existing Model) · Describe in English · YAML form editor · Rule Engine |
+| **Explore** | Network · Lineage · Tables · Domains · Ask (Text-to-SQL) |
+| **Define** | Ontology Manager · Data dictionary · Metric views · Semantic layer · Knowledge · Ontology YAML |
+| **Govern** | Review queue · Versions · Monitor |
+| **Publish** | Apache Ossie · Export · **Deploy to Databricks** (was ③) |
+
+<p align="center">
+  <img src="docs/images/navigation/light-network.png" width="900" alt="Light theme: the grouped sidebar (Build, Explore, Define, Govern, Publish) with Network selected; the page header shows Explore › Network, chips for 6 classes, 2 / 4 facts / dims, 5 relationships and 6 metrics, a Partly described readiness button, Save version and a red Deploy button, then the network and the inspector">
+</p>
+
+The source and analysis settings that used to sit in the sidebar are now on the **New model** and **Open saved model** pages. After **Analyze & build** (or opening a model) the app goes straight to **Network**. Each model page starts with a short header: the page name, one row of chips (classes, facts / dims, relationships, metrics), a readiness button that opens the next step and the build notes, and **Save version** and **Deploy** buttons. The sections below still use ①, ② and ③ for **New model**, **Open saved model** and **Deploy to Databricks**, and "tab" for a page.
 
 ### ① Create New Model
 
@@ -62,7 +70,7 @@ The page opens with a switcher with three sections. The sidebar and the tabs bel
 
 ### ② Review & Update Existing Model
 
-1. In the sidebar under **1 · Open model**, pick where the model comes from:
+1. On the **Open saved model** page, under **Open from**, pick where the model comes from:
    - **Volume store**: pick a **Model** (a folder under `ONTOLOGY_STORE`) and a **Version** (newest first, labelled with time, kind, author and note). **Refresh list** re-reads the store.
    - **Upload**: an Ossie `.yaml`, `.yml` or `.json` file. The validation report appears at once; a file with several models (`0.1.1`) lets you pick one.
    - **Paste**: an Ossie model *or* a studio ontology YAML; the app tells them apart (`classes` + `object_properties` means a studio ontology).
@@ -89,7 +97,7 @@ Full details in [Model lifecycle](#model-lifecycle-versions-and-deployment).
 
 ## Source types: Databricks and Non-Databricks
 
-The sidebar starts with **0 · Source type**. It decides which sources section ① offers; sections ② and ③ work with either.
+The **New model** page starts with **Source type**. It decides which sources ① offers; ② and ③ work with either.
 
 | Source type | Source | Status | What it reads |
 |---|---|---|---|
@@ -154,7 +162,7 @@ The same tab has four more modes. **Check SQL** checks any query you paste again
 
 ### 7. Save a version and deploy it
 
-Publish the model to the Volume store from the **Apache Ossie** tab (or the **🕘 Versions** tab) with a note. Then pick **③ Deploy to Databricks**, choose the version, the target catalog, schema and volume, tick what to create, check the preview and click **Deploy**. The result shows each SQL step, the files written, who wrote them, and the deployment log. The screenshot under [③ Deploy to Databricks](#the-three-sections-the-lifecycle-of-a-semantic-model) shows a real run: `cnf_v3` deployed to `adventureworks.dbo.semantic_models`.
+Publish the model to the Volume store from the **Apache Ossie** tab (or the **🕘 Versions** tab) with a note. Then pick **③ Deploy to Databricks**, choose the version, the target catalog, schema and volume, tick what to create, check the preview and click **Deploy**. The result shows each SQL step, the files written, who wrote them, and the deployment log. The screenshot under [③ Deploy to Databricks](#-deploy-to-databricks) shows a real run: `cnf_v3` deployed to `adventureworks.dbo.semantic_models`.
 
 ---
 

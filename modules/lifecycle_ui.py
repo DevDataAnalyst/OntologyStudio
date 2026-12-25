@@ -3,7 +3,7 @@ Streamlit UI for the semantic-model lifecycle:
 
   versions_tab()  save the open model as a new version in ONTOLOGY_STORE, browse the
                   history, compare two versions, load or restore one
-  deploy_page()   section ③ — deploy an Ossie model into Databricks next to its tables
+  deploy_page()   the Deploy to Databricks page — deploy an Ossie model into Databricks next to its tables
 """
 from __future__ import annotations
 
@@ -62,11 +62,11 @@ def forget_store_cache() -> None:
 def _store_missing() -> None:
     st.info("Versioning is off. Set **ONTOLOGY_STORE** in `app.yaml` to a `/Volumes/<catalog>/<schema>/<volume>` "
             "path (the app needs READ VOLUME and WRITE VOLUME on it), then redeploy the app. You can still "
-            "paste a YAML in the **🧾 Ontology YAML** tab.")
+            "paste a YAML on the **Ontology YAML** page.")
 
 
 # --------------------------------------------------------------------------- #
-# Versions tab (sections ① and ②)
+# Versions page
 # --------------------------------------------------------------------------- #
 def save_box(onto: dict, token: str | None, key: str, compact: bool = False) -> None:
     """Save the open model to the store as a new Ossie version."""
@@ -86,7 +86,7 @@ def save_box(onto: dict, token: str | None, key: str, compact: bool = False) -> 
             ss.model_ref = {"model": v.model, "version": v.version, "path": v.path, "text": text}
             forget_store_cache()
             st.success(f"Saved {v.path} (as {v.written_as}). It is a draft: agents keep reading the published "
-                       "version until you publish this one in the Versions tab.")
+                       "version until you publish this one on the Versions page.")
         except Exception as e:  # noqa: BLE001
             st.error(str(e))
 
@@ -186,7 +186,7 @@ def versions_tab(onto: dict, token: str | None, on_load: Callable[[str, str], No
 
 
 # --------------------------------------------------------------------------- #
-# Section ③ Deploy to Databricks
+# Deploy to Databricks page
 # --------------------------------------------------------------------------- #
 def deploy_page(onto: dict | None, token: str | None, runner: Callable | None, on_databricks: bool) -> None:
     st.title("🚀 Deploy to Databricks")
@@ -210,7 +210,7 @@ def deploy_page(onto: dict | None, token: str | None, runner: Callable | None, o
     elif pick == "A saved version":
         versions = [v for v in store.all_versions(token) if v.kind == store.OSSIE]
         if not versions:
-            st.info("No Ossie versions in the store yet. Save one from section ① or ②.")
+            st.info("No Ossie versions in the store yet. Save one from the **Versions** or **Apache Ossie** page.")
             return
         sel = st.selectbox("Version", versions, format_func=lambda v: f"{v.model} · {v.label()}", key="dp_ver")
         try:
@@ -244,7 +244,7 @@ def deploy_page(onto: dict | None, token: str | None, runner: Callable | None, o
     if rep.errors:
         with st.expander("Validation details"):
             ossie_ui.report_view(rep, key="deploy", show_stats=False, upgrade=False)
-        st.error("Fix the errors before deploying (section ② opens the model for editing).")
+        st.error("Fix the errors before deploying (**Open saved model** opens it for editing).")
         return
 
     model_onto = onto if pick == "Model open in the studio" else None

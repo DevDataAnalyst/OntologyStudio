@@ -146,14 +146,14 @@ def home_tab(onto: dict, runner: dict, uc_runner, on_databricks: bool):
                     except PermissionError as e:
                         st.error(str(e))
                 st.caption("One certified definition per KPI: Ask prefers ✅ certified metrics and never sees ⛔ "
-                           "deprecated ones. Deploy them as Unity Catalog metric views from the Metric views tab.")
+                           "deprecated ones. Deploy them as Unity Catalog metric views from the Metric views page.")
             else:
                 st.caption("No metrics in this domain.")
         with t3:
             for p in a["pages"]:
                 st.markdown(f"{_icon(p.get('status'))} **{p['title']}** — {p.get('owner') or 'no owner'}")
             if not a["pages"]:
-                st.caption("No pages yet — create one in the Knowledge tab.")
+                st.caption("No pages yet — create one on the Knowledge page.")
         with t4:
             for s in a["snippets"][:15]:
                 st.markdown(f"{KIND_ICON.get(s['kind'], '')} `{s['text'][:120]}` · authority **{s.get('authority', 0):.2f}**")
@@ -572,7 +572,7 @@ def monitor_tab(uc_runner, on_databricks: bool):
     for t in ts:
         t["cost_usd"] = tm.price(t, ss.price_in, ss.price_out)
     if not ts:
-        st.info("No requests yet. Ask a question in the Ask tab; every request is traced here.")
+        st.info("No requests yet. Ask a question on the Ask page; every request is traced here.")
     else:
         df = pd.DataFrame(ts)
         df["tokens"] = df["prompt_tokens"].fillna(0) + df["completion_tokens"].fillna(0)

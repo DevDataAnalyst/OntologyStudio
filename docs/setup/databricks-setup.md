@@ -16,7 +16,7 @@ Two ways to get the code:
 | A Databricks workspace with **Unity Catalog** | Free Edition works. |
 | **Databricks Apps** enabled, with **User authorization** (on-behalf-of-user) | If editing an app shows no **User authorization** section, ask a workspace admin to enable it. |
 | A **SQL warehouse** | A serverless warehouse is best. On Free Edition use the *Serverless Starter Warehouse*. Metric views need a recent warehouse version. |
-| A **Foundation Model serving endpoint** (optional) | For example the pay-per-token `databricks-meta-llama-3-3-70b-instruct`. Without one, everything except LLM enrichment and the Ask tab still works. |
+| A **Foundation Model serving endpoint** (optional) | For example the pay-per-token `databricks-meta-llama-3-3-70b-instruct`. Without one, everything except LLM enrichment and the Ask page still works. |
 | The **Databricks CLI** (optional) | Only for the CLI steps. Sign in with `databricks auth login --profile <name>` and run it again when the login expires. |
 | A catalog and schema where you can create a **volume** | For the versioned model store (step 3). |
 
@@ -32,7 +32,7 @@ Two ways to get the code:
    | Resource | Key | Permission | Why |
    |---|---|---|---|
    | SQL warehouse | `sql-warehouse` | Can use | **Required.** Runs every SQL statement. The app reads its ID as `SQL_WAREHOUSE_ID`. |
-   | Serving endpoint | `serving-endpoint` | Can query | Optional. LLM enrichment and the Ask tab. |
+   | Serving endpoint | `serving-endpoint` | Can query | Optional. LLM enrichment and the Ask page. |
 
 3. Under **User authorization**, add the scopes **`sql`**, **`files`** and **`genie`** (for the ✨ Genie pop-up). `files.files` is the old name of `files`, so use `files`. Each user is asked to consent the first time they open the app, and again whenever the scopes change.
 4. Create the app.
@@ -142,8 +142,8 @@ The repository already contains the built diagram components (`components/`), so
 ## 6. Open the app and try it
 
 1. Open the app from **Compute → Apps**, or get its URL with `databricks apps get ontology-studio`. Allow it to act on your behalf when asked.
-2. Under **✨ Create New Model**, choose **Databricks → Unity Catalog**, then pick a catalog, schemas and up to 100 tables, and click **Analyze & build**.
-3. Check the joins on the **🕸️ Network** tab, add meaning in **🧠 Semantic layer**, save a version in **🕘 Versions**, and publish with **🚀 Deploy to Databricks**.
+2. On the **New model** page, choose **Databricks → Unity Catalog**, then pick a catalog, schemas and up to 100 tables, and click **Analyze & build**.
+3. Check the joins on the **Network** page, add meaning in **Semantic layer**, save a version in **Versions**, and publish with **Deploy to Databricks**.
 
 No tables handy? Under **Non-Databricks → Upload file**, upload `samples/retail_star.db` from this repository.
 
@@ -189,7 +189,7 @@ Every SQL statement runs **as the signed-in user**. A missing grant only switche
 | `CREATE VOLUME` fails | You lack `CREATE VOLUME` on that schema. Choose another schema, or use an existing volume and untick **Create the volume**. |
 | A metric view fails with a YAML error | The warehouse is too old for metric view YAML 1.1. Use a current serverless or Pro warehouse. |
 | Ask or LLM enrichment fails | There is no serving endpoint, or `FM_ENDPOINT_NAME` doesn't name one the app can query. Add the `serving-endpoint` resource (Can query) and check the name. |
-| Lineage tab is empty | You need `SELECT` on `system.access.table_lineage`, and the table must have lineage events in the chosen time range. |
+| Lineage page is empty | You need `SELECT` on `system.access.table_lineage`, and the table must have lineage events in the chosen time range. |
 | Old screens after a deploy | Hard-reload the browser tab (Ctrl+F5). |
 | App is *Stopped* (Free Edition) | Start it again. Apps stop 24 hours after a start or deploy. |
 | Locally the app asks for a forwarded token | Unset `DATABRICKS_HOST` in your shell. |

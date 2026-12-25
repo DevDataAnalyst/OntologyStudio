@@ -18,25 +18,26 @@ _GUIDE = {
         ),
         (
             "🧭 Which path should I choose?",
-            """Use the three choices at the top of the page:
+            """Use the page list in the left sidebar:
 
-            - **✨ Create New Model**: connect tables or a file, analyze them, and edit the model.
-            - **📂 Review & Update Existing Model**: open a model from the version store, upload an Ossie YAML/JSON
+            - **New model** (Build): connect tables or a file, analyze them, and edit the model.
+            - **Open saved model** (Build): open a model from the version store, upload an Ossie YAML/JSON
               file, or paste YAML. Check the report, then load it to edit.
-            - **🚀 Deploy to Databricks**: preview and publish a model to Unity Catalog.
+            - **Deploy to Databricks** (Publish): preview and publish a model to Unity Catalog.
 
-            Your open model stays available when you move between these choices. Need help while working?
-            Open **❓ Help & FAQ** above the Ontology Studio logo in the left sidebar.""",
+            **Explore**, **Define** and **Govern** hold the pages for working on the open model. It stays open as
+            you move between pages, and the top of the sidebar shows its name. Need help while working? Open
+            **❓ Help & FAQ** at the top of the sidebar.""",
         ),
         (
             "🔌 How do I connect my data?",
-            """First choose a source type in the sidebar:
+            """On the **New model** page, first choose a source type:
 
             - **Databricks → Unity Catalog**: choose a catalog, schemas and up to 100 tables or views you can
               access. The app uses your permissions.
             - **Non-Databricks → Upload file**: upload a SQLite database (`.db`, `.sqlite`, `.sqlite3`) or a SQL
               script (`.sql`, `.ddl`, `.txt`). Choose the script's SQL dialect if needed.
-            - **Ossie YAML**, **Saved version** or **Paste YAML**: use these when updating a model.
+            - To update a model, use the **Open saved model** page: **Volume store**, **Upload** or **Paste**.
 
             Snowflake, PostgreSQL and Informatica CDGC are shown as planned sources, not working connectors yet.
             Unity Catalog access is available only when the app runs in Databricks Apps.""",
@@ -48,39 +49,39 @@ _GUIDE = {
             tables as facts, dimensions or entities and columns as measures, keys, time or descriptive data.
 
             Strong join candidates may be added automatically. Less certain candidates appear as suggestions;
-            inspect their columns and evidence in the **🕸️ Network** tab before accepting them. Optional query
+            inspect their columns and evidence in the **Network** page before accepting them. Optional query
             history and lineage need Databricks and the relevant permissions. Optional AI enrichment can draft
             descriptions, synonyms, meanings, rules and metrics from documents you provide; review every draft.""",
         ),
         (
             "🛠️ How do I edit and check the model?",
-            """In **🕸️ Network**, select a class or relationship to edit it in the inspector. Drag classes to
+            """In **Network**, select a class or relationship to edit it in the inspector. Drag classes to
             arrange them. Use **＋ Connect** to add a join; accept or reject suggested joins after checking the
             evidence. The diagram help text explains zoom, layout and keyboard shortcuts.
 
-            Prefer forms? **✏️ YAML form editor** guides you through model information, datasets, fields,
-            relationships and metrics. **🧾 Ontology YAML** is for users comfortable editing YAML; apply changes
+            Prefer forms? **YAML form editor** guides you through model information, datasets, fields,
+            relationships and metrics. **Ontology YAML** is for users comfortable editing YAML; apply changes
             to update the diagram and read any validation notes first.
 
-            **🗂️ Tables** lists classes, columns and joins. On Unity Catalog models, **Re-scan** can find schema
-            changes. **📘 Data dictionary** explains tables, columns, relationships and measures for Power BI.
+            **Tables** lists classes, columns and joins. On Unity Catalog models, **Re-scan** can find schema
+            changes. **Data dictionary** explains tables, columns, relationships and measures for Power BI.
             **Take it to Power BI** downloads a starter kit with documentation, CSV files, DAX measures and
             Power Query scripts.""",
         ),
         (
             "📚 How do I add business meaning and governance?",
             """Add clear descriptions, synonyms, column roles and metrics in the model. A good table description
-            explains what one row represents. Use **🏠 Domains** to group related tables and metrics, then assign
+            explains what one row represents. Use **Domains** to group related tables and metrics, then assign
             owners and statuses: draft, certified or deprecated.
 
-            In **🧠 Semantic layer**, maintain coded-value meanings, business rules, metrics and the glossary.
-            In **📚 Knowledge**, write pages that explain business concepts or learn useful joins, filters and
-            calculations from a query log. **✅ Review queue** and **🧭 Modeling worklist** help find definitions
+            In **Semantic layer**, maintain coded-value meanings, business rules, metrics and the glossary.
+            In **Knowledge**, write pages that explain business concepts or learn useful joins, filters and
+            calculations from a query log. **Review queue** and **🧭 Modeling worklist** help find definitions
             that need attention. Certification is a human decision; check a definition before certifying it.""",
         ),
         (
             "💬 How do I ask a question or check SQL?",
-            """In **💬 Ask (Text-to-SQL)**, ask a plain-language question such as “What was net revenue by month?”
+            """In **Ask (Text-to-SQL)**, ask a plain-language question such as “What was net revenue by month?”
             Choose a domain to narrow the context. The app checks whether the model covers the question, writes
             read-only SQL, checks it against the model and data, then shows the query and result. Use
             **Compare with schema-only** to compare a query that does not use the semantic model.
@@ -92,18 +93,18 @@ _GUIDE = {
         ),
         (
             "📦 How do I save, export or restore work?",
-            """Download **Ontology YAML** for the Studio model, or use **🧩 Apache Ossie** to validate and export
-            the portable semantic model as YAML or JSON. **📐 Metric views** can generate views from fact tables;
+            """Download **Ontology YAML** for the Studio model, or use **Apache Ossie** to validate and export
+            the portable semantic model as YAML or JSON. **Metric views** can generate views from fact tables;
             you can download the YAML or SQL, or deploy a view when the data is in Unity Catalog.
 
             To keep version history, the app must be configured with an `ONTOLOGY_STORE` Unity Catalog Volume.
             Use **💾 Save as new version** or **💾 Publish to the Volume store**. Each save creates a new version;
-            it does not overwrite the old one. In **🕘 Versions**, compare versions, open one, download it or
+            it does not overwrite the old one. In **Versions**, compare versions, open one, download it or
             restore it as a new latest version.""",
         ),
         (
             "🚀 How do I deploy a model?",
-            """Choose **🚀 Deploy to Databricks**, then select the open model, a saved version, or Ossie YAML.
+            """Open the **Deploy to Databricks** page, then select the open model, a saved version, or Ossie YAML.
             Read the validation report and fill in the model name, catalog, schema and volume.
 
             Review the preview before choosing **🚀 Deploy**. It lists files and SQL statements, including the
@@ -114,7 +115,7 @@ _GUIDE = {
         ),
         (
             "📈 What does Monitor show?",
-            """**📈 Monitor** lists Ask activity, status, feedback, rows, model time, SQL time, token use and
+            """**Monitor** lists Ask activity, status, feedback, rows, model time, SQL time, token use and
             estimated cost. Open a request to see its steps and SQL. You can set a daily token budget for Ask.
 
             Traces are kept for the current app session unless an administrator configures `TELEMETRY_TABLE` to
@@ -151,30 +152,30 @@ _GUIDE = {
         ),
         (
             "🧭 Quel parcours choisir ?",
-            """Utilisez les trois choix en haut de la page :
+            """Utilisez la liste des pages dans la barre latérale gauche :
 
-            - **✨ Create New Model** (créer) : connectez des tables ou un fichier, analysez-les et modifiez
+            - **New model** (créer, groupe Build) : connectez des tables ou un fichier, analysez-les et modifiez
               le modèle.
-            - **📂 Review & Update Existing Model** (mettre à jour) : ouvrez un modèle enregistré, importez un
+            - **Open saved model** (mettre à jour, groupe Build) : ouvrez un modèle enregistré, importez un
               fichier Ossie YAML/JSON ou collez du YAML. Consultez le rapport, puis chargez le modèle pour le modifier.
-            - **🚀 Deploy to Databricks** (déployer) : vérifiez l'aperçu et publiez le modèle dans Unity Catalog.
+            - **Deploy to Databricks** (déployer, groupe Publish) : vérifiez l'aperçu et publiez le modèle dans Unity Catalog.
 
-            Le modèle ouvert reste disponible lorsque vous changez de parcours. Besoin d'aide pendant le travail ?
-            Ouvrez **❓ Help & FAQ / Aide et FAQ**, au-dessus du logo Ontology Studio dans la barre latérale
-            gauche. Les noms des boutons et des onglets sont affichés en anglais ; ils sont indiqués ci-dessous
+            Le modèle ouvert reste disponible lorsque vous changez de page. Son nom s'affiche en haut de la barre
+            latérale. Besoin d'aide pendant le travail ? Ouvrez **❓ Help & FAQ / Aide et FAQ** en haut de la
+            barre latérale. Les noms des boutons et des pages sont affichés en anglais ; ils sont indiqués ci-dessous
             en gras pour vous aider à les retrouver.""",
         ),
         (
             "🔌 Comment connecter mes données ?",
-            """Choisissez d'abord le type de source dans la barre latérale :
+            """Sur la page **New model**, choisissez d'abord le type de source :
 
             - **Databricks → Unity Catalog** : choisissez un catalogue, des schémas et jusqu'à 100 tables ou vues
               auxquelles vous avez accès. L'application utilise vos permissions.
             - **Non-Databricks → Upload file** (importer un fichier) : importez une base SQLite
               (`.db`, `.sqlite`, `.sqlite3`)
               ou un script SQL (`.sql`, `.ddl`, `.txt`). Choisissez le dialecte SQL du script si nécessaire.
-            - **Ossie YAML**, **Saved version** (version enregistrée) ou **Paste YAML** (coller du YAML) :
-              utilisez ces options pour modifier un modèle existant.
+            - Pour modifier un modèle existant, utilisez la page **Open saved model** : **Volume store**
+              (version enregistrée), **Upload** (importer) ou **Paste** (coller du YAML).
 
             Snowflake, PostgreSQL et Informatica CDGC sont des sources prévues, mais pas encore disponibles.
             Unity Catalog est accessible uniquement lorsque l'application fonctionne dans Databricks Apps.""",
@@ -187,42 +188,42 @@ _GUIDE = {
             colonnes (mesures, clés, dates ou descriptions).
 
             Les liens très probables peuvent être ajoutés automatiquement. Les autres deviennent des
-            suggestions : vérifiez leurs colonnes et les indices dans l'onglet **🕸️ Network** avant de les
+            suggestions : vérifiez leurs colonnes et les indices sur la page **Network** avant de les
             accepter. L'historique des requêtes et la lignée demandent Databricks et les permissions nécessaires.
             L'IA peut proposer des descriptions, synonymes, significations, règles et mesures à partir de vos
             documents ; relisez chaque proposition.""",
         ),
         (
             "🛠️ Comment modifier et vérifier le modèle ?",
-            """Dans **🕸️ Network** (réseau), sélectionnez une classe ou un lien pour le modifier dans le panneau de droite.
+            """Dans **Network** (réseau), sélectionnez une classe ou un lien pour le modifier dans le panneau de droite.
             Déplacez les classes pour organiser le schéma. Utilisez **＋ Connect** (connecter) pour ajouter un lien ;
             vérifiez les indices avant d'accepter une suggestion. L'aide du schéma explique le zoom, les
             dispositions et les raccourcis clavier.
 
-            Vous préférez des formulaires ? **✏️ YAML form editor** vous guide sur les informations du modèle,
-            les jeux de données, les champs, les liens et les mesures. **🧾 Ontology YAML** permet de
+            Vous préférez des formulaires ? **YAML form editor** vous guide sur les informations du modèle,
+            les jeux de données, les champs, les liens et les mesures. **Ontology YAML** permet de
             modifier directement le YAML ; appliquez les changements et lisez les avertissements de validation.
 
-            **🗂️ Tables** liste les classes, colonnes et liens. Pour Unity Catalog, **Re-scan** (analyser à nouveau)
-            détecte les changements de schéma. **📘 Data dictionary** explique les tables, colonnes, relations et
+            **Tables** liste les classes, colonnes et liens. Pour Unity Catalog, **Re-scan** (analyser à nouveau)
+            détecte les changements de schéma. **Data dictionary** explique les tables, colonnes, relations et
             mesures pour Power BI. **Take it to Power BI** télécharge un kit de démarrage avec la documentation,
             des fichiers CSV, des mesures DAX et des scripts Power Query.""",
         ),
         (
             "📚 Comment ajouter le sens métier et la gouvernance ?",
             """Ajoutez des descriptions claires, synonymes, rôles de colonnes et mesures. Une bonne description
-            de table explique ce que représente une ligne. Utilisez **🏠 Domaines** pour regrouper les tables et
+            de table explique ce que représente une ligne. Utilisez **Domains** pour regrouper les tables et
             mesures, puis indiquez les responsables et les statuts : brouillon, certifié ou obsolète.
 
-            Dans **🧠 Semantic layer**, gérez les significations des codes, règles métier, mesures et le
-            glossaire. Dans **📚 Knowledge**, créez des pages qui expliquent les notions métier ou apprenez des
-            liens, filtres et calculs à partir d'un journal de requêtes. **✅ Review queue** (file de révision) et
+            Dans **Semantic layer**, gérez les significations des codes, règles métier, mesures et le
+            glossaire. Dans **Knowledge**, créez des pages qui expliquent les notions métier ou apprenez des
+            liens, filtres et calculs à partir d'un journal de requêtes. **Review queue** (file de révision) et
             **🧭 Modeling worklist** indiquent ce qui doit être vérifié. La certification est une décision humaine :
             vérifiez la définition avant de la certifier.""",
         ),
         (
             "💬 Comment poser une question ou vérifier du SQL ?",
-            """Dans **💬 Ask (Text-to-SQL)**, écrivez une question simple, par exemple « Quel était le
+            """Dans **Ask (Text-to-SQL)**, écrivez une question simple, par exemple « Quel était le
             chiffre d'affaires net par mois ? ». Choisissez un domaine pour limiter le contexte. L'application
             vérifie si le modèle comprend la question, crée une requête SQL en lecture seule, la contrôle par
             rapport au modèle et aux données, puis affiche la requête et le résultat. **Compare with schema-only**
@@ -236,20 +237,20 @@ _GUIDE = {
         ),
         (
             "📦 Comment enregistrer, exporter ou restaurer le travail ?",
-            """Téléchargez **Ontology YAML** pour le modèle du Studio, ou utilisez **🧩 Apache Ossie** pour
-            valider et exporter le modèle sémantique en YAML ou JSON. **📐 Metric views** peut créer une vue par
+            """Téléchargez **Ontology YAML** pour le modèle du Studio, ou utilisez **Apache Ossie** pour
+            valider et exporter le modèle sémantique en YAML ou JSON. **Metric views** peut créer une vue par
             table de faits. Dans **➕ New metric view**, suivez les étapes pour choisir les liens, champs, mesures
             et filtres, puis vérifiez le résultat. Téléchargez le YAML ou le SQL, ou déployez une vue si les
             données sont dans Unity Catalog.
 
             Pour conserver l'historique, l'application doit être configurée avec un volume Unity Catalog
             `ONTOLOGY_STORE`. Utilisez **💾 Save as new version** ou **💾 Publish to the Volume store**.
-            Chaque enregistrement crée une nouvelle version, sans écraser l'ancienne. Dans **🕘 Versions**,
+            Chaque enregistrement crée une nouvelle version, sans écraser l'ancienne. Dans **Versions**,
             comparez, ouvrez, téléchargez ou restaurez une version comme nouvelle version la plus récente.""",
         ),
         (
             "🚀 Comment déployer un modèle ?",
-            """Choisissez **🚀 Deploy to Databricks**, puis sélectionnez le modèle ouvert, une version
+            """Ouvrez la page **Deploy to Databricks**, puis sélectionnez le modèle ouvert, une version
             enregistrée ou un fichier Ossie YAML. Lisez le rapport de validation et indiquez le nom du modèle,
             le catalogue, le schéma et le volume.
 
@@ -261,7 +262,7 @@ _GUIDE = {
         ),
         (
             "📈 Que montre Monitor ?",
-            """**📈 Monitor** liste l'activité Ask, le statut, les retours, les lignes, les durées, les jetons
+            """**Monitor** liste l'activité Ask, le statut, les retours, les lignes, les durées, les jetons
             utilisés et le coût estimé. Ouvrez une demande pour voir ses étapes et son SQL. Vous pouvez définir
             un budget quotidien de jetons pour Ask.
 

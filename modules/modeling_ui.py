@@ -88,7 +88,7 @@ def rescan_box(onto: dict, runner: dict, uc_runner, commit) -> None:
                 else:
                     ss.pop("rescan_new", None)
                     commit(f"Added {len(res['classes'])} table(s); {res['suggestions']} join suggestion(s) to review "
-                           "in the Network tab")
+                           "on the Network page")
 
 
 # --------------------------------------------------------------------------- #

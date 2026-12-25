@@ -211,7 +211,7 @@ def _sources(onto):
     st.markdown("**Learn from documents**")
     st.caption("Markdown, text, PDF or a CSV glossary. Definitions become **document snippets** (learned, raw "
                "knowledge) that stewards promote into governed Pages. Query history and query logs are learned in "
-               "**📚 Knowledge**; Power BI and SAP BusinessObjects come in through the sidebar sources.")
+               "**📚 Knowledge**; Power BI and SAP BusinessObjects come in through **New model**.")
     files = st.file_uploader("Documents", type=["md", "txt", "pdf", "csv"], accept_multiple_files=True,
                              key="um_docs")
     dom = st.selectbox("Put new snippets in domain", ["(from matching tables)"] + gv.domain_names(onto), key="um_docs_dom")
@@ -496,7 +496,7 @@ def _interchange(onto):
                          f"{name}-ontology-as-code.zip", "application/zip", key="um_x_code",
                          help="domains.yaml, stewards.yaml, actions.yaml, benchmarks.yaml, assignments.yaml, "
                               "pages/*.md — keep it in git, review changes in pull requests, deploy with cli.py.")
-    st.caption("Apache Ossie export is in the **🧩 Apache Ossie** tab (the whole model, governance included).")
+    st.caption("Apache Ossie export is on the **Apache Ossie** page (the whole model, governance included).")
     errs = ix.validate_bundle(onto)
     if errs:
         with st.expander(f"⚠️ {len(errs)} issue(s) a CI check would flag"):

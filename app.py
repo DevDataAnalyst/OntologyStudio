@@ -3,11 +3,11 @@ Ontology Studio — Databricks App (Streamlit)
 
 Navigation: a grouped sidebar (st.navigation) — Build · Explore · Define · Govern · Publish — with one page
 per view, so only the open view runs and every view has its own URL. The lifecycle it covers:
-  ① Create New Model      : pick a source type (Databricks / Non-Databricks), then the flow below; publish
+  New model               : pick a source type (Databricks / Non-Databricks), then the flow below; publish
                             the Ossie YAML to the Volume store
-  ② Review & Update Existing Model : open an Ossie model from the versioned Volume store (ONTOLOGY_STORE),
-                                     an upload or pasted YAML; edit it; save it back as a new version (🕘 Versions tab)
-  ③ Deploy to Databricks  : put the model next to its tables (volume in their schema + comments, tags,
+  Open saved model        : open an Ossie model from the versioned Volume store (ONTOLOGY_STORE),
+                            an upload or pasted YAML; edit it; save it back as a new version (Versions page)
+  Deploy to Databricks    : put the model next to its tables (volume in their schema + comments, tags,
                             metric views, keys) — modules/deploy.py
 
 1. Connect   : pick up to 100 tables/views anywhere in Unity Catalog (or upload a SQLite / .sql file,
@@ -60,6 +60,7 @@ ON_DATABRICKS = bool(os.getenv("DATABRICKS_APP_NAME") or os.getenv("DATABRICKS_H
 DEFAULT_CATALOG = os.getenv("TARGET_CATALOG", "")
 DEFAULT_SCHEMA = os.getenv("TARGET_SCHEMA", "")
 MAX_TABLES = 100
+BASE_IRI, PREFIX = "http://example.org/ontology/", "ex"
 DIALECTS = ["auto", "sqlite", "mysql", "postgres", "tsql", "oracle", "snowflake",
             "databricks", "bigquery", "redshift", "duckdb", "teradata"]
 ROLES = ["fact", "dimension", "entity", "bridge"]
@@ -123,6 +124,9 @@ h1, h2, h3, h4, h5, h6 {{ font-variant-numeric: lining-nums; }}  /* Raleway defa
 .os-chip b {{ color: {txt}; font-size: .95rem; }}
 [data-testid="stMainBlockContainer"] {{ padding-top: 2.5rem; }}
 .os-step {{ font-family: Raleway, Roboto, Arial, sans-serif; font-weight: 700; font-size: 1.15rem; margin: .9rem 0 .1rem 0; }}
+[data-testid="stSidebarContent"] {{ display: flex; flex-direction: column; }}   /* model card above the pages */
+[data-testid="stSidebarUserContent"] {{ order: 1; padding-bottom: 0; }}
+[data-testid="stSidebarNav"] {{ order: 2; }}
 [data-testid="stSidebarNav"] [data-testid="stNavSectionHeader"] {{
   letter-spacing: .08em; text-transform: uppercase; font-size: .72rem; margin-top: .6rem; }}
 [data-testid="stSidebarNav"] a[data-testid="stSidebarNavLink"] {{ min-height: 1.9rem; padding-top: 0; padding-bottom: 0; }}
@@ -164,7 +168,7 @@ VIEWS = {
     "export": ("Publish", "Export", ":material/download:", True),
     "deploy": ("Publish", "Deploy to Databricks", ":material/rocket_launch:", False),
 }
-HOME = "network" if ss.onto is not None else "new"
+HOME = "new"       # fixed: Streamlit serves the default page at "/" only, so a moving default breaks links
 
 
 def _noop() -> None:
@@ -178,13 +182,40 @@ for _k, (_g, *_rest) in VIEWS.items():
 _page = st.navigation(_groups, position="sidebar", expanded=True)
 _page.run()
 view = next(k for k, (_, t, _i, _m) in VIEWS.items() if t == _page.title)
+if ss.get("_goto"):            # a model was just opened from a page that draws after this point
+    st.switch_page(PAGES[ss.pop("_goto")])
+if st.query_params.get("diagram"):     # changing page clears the URL parameters, so keep the choice
+    ss.diagram = st.query_params["diagram"]
 section = {"new": "create", "open": "update", "deploy": "deploy"}.get(view, "model")
 
 # Keep the source choices when the user leaves the connect page and comes back (Streamlit drops the state of
 # widgets that are not drawn on a run).
-for _k in [k for k in ss.keys() if isinstance(k, str) and (k in ("src_family", "open_from", "uc_pick", "sv_model")
-                                                          or k.startswith("src_"))]:
+for _k in [k for k in ss.keys() if isinstance(k, str) and (k.startswith(("src_", "cx_", "sv_ver_")) or k in (
+        "open_from", "uc_pick", "sv_model", "sv_force", "sb_paste", "paste_force", "sapbo_mode", "sapbo_catalog", "sapbo_schema", "sapbo_rm",
+        "sapbo_view"))]:
     ss[_k] = ss[_k]
+ARRIVED = ss.get("_view") != view          # first run after a page change
+ss["_view"] = view
+
+
+def keep_upload(key: str, now):
+    """Remember an uploaded file across page changes: Streamlit empties the upload box, and its state can't be
+    restored. Removing the file in the box forgets it, as usual."""
+    if now:
+        ss[key], ss[key + "_shown"] = now, True
+        return now
+    if ss.get(key + "_shown") and not ARRIVED:
+        ss.pop(key, None)
+    ss[key + "_shown"] = False
+    kept = ss.get(key)
+    if kept:
+        names = ", ".join(f.name for f in (kept if isinstance(kept, list) else [kept]))
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.caption(f"Still using **{names}**")
+            if st.button("Remove", key=key + "_clear"):
+                ss.pop(key, None)
+                st.rerun()
+    return kept or now
 
 
 def step_label(text: str) -> None:
@@ -225,7 +256,7 @@ def cached(key, fn):
 
 
 # =========================================================================== #
-# Sidebar: the open model and help, under the page navigation
+# Sidebar: the open model, Genie and help, above the pages (placed there by the CSS in tab_css)
 # =========================================================================== #
 CONNECT = view in ("new", "open")
 VIEW_GROUP, VIEW_TITLE = VIEWS[view][0], VIEWS[view][1]
@@ -258,7 +289,8 @@ family, source, planned, paste_text, force_open = (src.DATABRICKS if ON_DATABRIC
 selected_fqns, uploaded, dialect, version_path = [], None, "auto", None
 ossie_rep, ossie_ready, ossie_model = None, False, 0
 profile, verify, use_history, history_days, use_lineage, lineage_days = True, True, False, 90, False, 180
-threshold, enum_max, onto_name, base_iri, prefix = 0.75, 12, "MyOntology", "http://example.org/ontology/", "ex"
+threshold, enum_max, onto_name = 0.75, 12, "MyOntology"
+base_iri, prefix = ss.get("cx_base_iri", BASE_IRI), ss.get("cx_prefix", PREFIX)     # used by every "open" action
 naming, strip, collapse, include_views = "semantic", True, True, True
 sapbo, enrich, docs_files, go = False, False, None, False
 if CONNECT:
@@ -269,7 +301,8 @@ if CONNECT:
                "checked against the official specification, then opens in the same editors as a new model.")
     with st.container(width=760):
         step_label("Source type")
-        family = st.radio("Source type", src.FAMILIES, index=0 if ON_DATABRICKS else 1, horizontal=True,
+        ss.setdefault("src_family", family)
+        family = st.radio("Source type", src.FAMILIES, horizontal=True,
                           key="src_family", label_visibility="collapsed",
                           help="Databricks: tables and views in Unity Catalog. Non-Databricks: files today; "
                                "Snowflake, PostgreSQL and Informatica CDGC connectors are planned.")
@@ -328,16 +361,19 @@ if CONNECT:
         elif source == "Upload file":
             uploaded = st.file_uploader("SQLite database or .sql script",
                                         type=["db", "sqlite", "sqlite3", "sql", "ddl", "txt"])
-            dialect = st.selectbox("SQL dialect (scripts)", DIALECTS)
+            uploaded = keep_upload("kept_db", uploaded)
+            dialect = st.selectbox("SQL dialect (scripts)", DIALECTS, key="cx_dialect")
         elif source == "Ossie YAML":
             ossie_file = st.file_uploader(
                 "Apache Ossie semantic model (.yaml, .yml or .json)", type=["yaml", "yml", "json"],
                 help="One semantic model per file (version, name, datasets …). It is checked against the official "
                      "Apache Ossie JSON Schema for the version it declares, then with the semantic checks of the "
                      "reference validator (names, references, keys, metric scoping, SQL, dialect drift).")
-            strict = st.checkbox(f"Require the current spec version ({ossie.CURRENT_VERSION})", value=False,
+            ss.setdefault("cx_strict", False)
+            strict = st.checkbox(f"Require the current spec version ({ossie.CURRENT_VERSION})", key="cx_strict",
                                  help="Off: a 0.2.0.dev0 or 0.1.1 file is checked against its own version and gets "
                                       "a warning plus an upgrade. On: any other version is an error.")
+            ossie_file = keep_upload("kept_ossie", ossie_file)
             if ossie_file is not None:
                 raw = ossie_file.getvalue()
                 okey = (ossie_file.name, hashlib.sha1(raw).hexdigest(), strict)
@@ -352,7 +388,8 @@ if CONNECT:
                                                format_func=lambda i: ossie_rep.model_names()[i])
                 load_anyway = False
                 if ossie_rep.errors and ossie_rep.convertible:
-                    load_anyway = st.checkbox("Load it even though it has errors", value=False,
+                    ss.setdefault("cx_load_anyway", False)
+                    load_anyway = st.checkbox("Load it even though it has errors", key="cx_load_anyway",
                                               help="Draws what can be read; fix the errors before exchanging it.")
                 ossie_ready = ossie_rep.convertible and (not ossie_rep.errors or load_anyway)
                 st.caption("The full report is below." if ss.onto is None
@@ -372,7 +409,7 @@ if CONNECT:
                 if not models:
                     st.caption(f"No models in `{store.root()}` yet. Save one from the **Versions** or "
                                "**Apache Ossie** page.")
-                force_open = st.checkbox("Open even if it has validation errors", value=False, key="sv_force")
+                force_open = st.checkbox("Open even if it has validation errors", key="sv_force")
                 if st.button("Refresh list"):
                     for k in [k for k in ss.uc_cache if k in ("store_models", "versions") or k.startswith("hist:")]:
                         ss.uc_cache.pop(k, None)
@@ -384,7 +421,7 @@ if CONNECT:
             paste_text = st.text_area("Apache Ossie model or studio ontology YAML", height=240, key="sb_paste",
                                       placeholder="version: 0.3.0.dev0\nname: sales\ndatasets:\n  - name: orders\n"
                                                   "    source: main.sales.orders")
-            force_open = st.checkbox("Open even if it has validation errors", value=False, key="paste_force")
+            force_open = st.checkbox("Open even if it has validation errors", key="paste_force")
         elif source == "SAP BusinessObjects":
             sapbo_ui.sidebar(ON_DATABRICKS)
         elif planned is not None:
@@ -393,44 +430,57 @@ if CONNECT:
             st.info("Switch the source type to **Non-Databricks** to upload a file, or open the app in "
                     "Databricks Apps to read Unity Catalog.")
 
-        profile, verify, use_history, history_days, use_lineage, lineage_days = True, True, False, 90, False, 180
-        threshold, enum_max, onto_name, base_iri, prefix = 0.75, 12, "MyOntology", "http://example.org/ontology/", "ex"
-        naming, strip, collapse, include_views = "semantic", True, True, True
         sapbo = source == "SAP BusinessObjects"
         if section == "create" and not sapbo:
             step_label("Analysis options")
             with st.expander("Discovery & lineage", expanded=False):
-                profile = st.checkbox("Profile data (row counts, samples, enumerations)", value=True)
-                verify = st.checkbox("Verify joins by value overlap", value=True,
+                ss.setdefault("cx_profile", True)
+                profile = st.checkbox("Profile data (row counts, samples, enumerations)", key="cx_profile")
+                ss.setdefault("cx_verify", True)
+                verify = st.checkbox("Verify joins by value overlap", key="cx_verify",
                                      help="Runs a sampled DISTINCT/LEFT JOIN check per candidate join.")
-                use_history = st.checkbox("Mine joins from query history", value=ON_DATABRICKS,
+                ss.setdefault("cx_use_history", ON_DATABRICKS)
+                use_history = st.checkbox("Mine joins from query history", key="cx_use_history",
                                           disabled=not ON_DATABRICKS,
                                           help="Reads system.query.history (needs SELECT; text is redacted "
                                                "unless you are in databricks_pii_access).")
-                history_days = st.slider("Query history window (days)", 7, 365, 90, disabled=not use_history)
-                use_lineage = st.checkbox("Include lineage", value=ON_DATABRICKS, disabled=not ON_DATABRICKS,
+                ss.setdefault("cx_history_days", 90)
+                history_days = st.slider("Query history window (days)", 7, 365, key="cx_history_days", disabled=not use_history)
+                ss.setdefault("cx_use_lineage", ON_DATABRICKS)
+                use_lineage = st.checkbox("Include lineage", key="cx_use_lineage", disabled=not ON_DATABRICKS,
                                           help="Reads system.access.table_lineage / column_lineage.")
-                lineage_days = st.slider("Lineage window (days)", 7, 365, 180, disabled=not use_lineage)
-                threshold = st.slider("Auto-accept joins with confidence ≥", 0.5, 0.99, 0.75, 0.01,
+                ss.setdefault("cx_lineage_days", 180)
+                lineage_days = st.slider("Lineage window (days)", 7, 365, key="cx_lineage_days", disabled=not use_lineage)
+                ss.setdefault("cx_threshold", 0.75)
+                threshold = st.slider("Auto-accept joins with confidence ≥", 0.5, 0.99, step=0.01, key="cx_threshold",
                                       help="Lower-confidence joins become suggestions in the diagram.")
-                enum_max = st.slider("Max distinct values for an enumeration", 2, 50, 12)
+                ss.setdefault("cx_enum_max", 12)
+                enum_max = st.slider("Max distinct values for an enumeration", 2, 50, key="cx_enum_max")
             with st.expander("Ontology naming", expanded=False):
-                onto_name = st.text_input("Ontology name", value="MyOntology")
-                base_iri = st.text_input("Base IRI", value="http://example.org/ontology/")
-                prefix = st.text_input("Prefix", value="ex")
-                naming = st.radio("Naming", ["semantic", "raw"], horizontal=True)
-                strip = st.checkbox("Strip dim_/fact_ prefixes from class names", value=True)
-                collapse = st.checkbox("Collapse bridge tables into many-to-many", value=True)
-                include_views = st.checkbox("Include views", value=True)
+                ss.setdefault("cx_name", "MyOntology")
+                onto_name = st.text_input("Ontology name", key="cx_name")
+                ss.setdefault("cx_base_iri", BASE_IRI)
+                base_iri = st.text_input("Base IRI", key="cx_base_iri")
+                ss.setdefault("cx_prefix", PREFIX)
+                prefix = st.text_input("Prefix", key="cx_prefix")
+                naming = st.radio("Naming", ["semantic", "raw"], horizontal=True, key="cx_naming")
+                ss.setdefault("cx_strip", True)
+                strip = st.checkbox("Strip dim_/fact_ prefixes from class names", key="cx_strip")
+                ss.setdefault("cx_collapse", True)
+                collapse = st.checkbox("Collapse bridge tables into many-to-many", key="cx_collapse")
+                ss.setdefault("cx_include_views", True)
+                include_views = st.checkbox("Include views", key="cx_include_views")
 
         enrich, docs_files = False, None
         if section != "deploy" and not sapbo:
             step_label("Semantic layer (optional)")
+            ss.setdefault("cx_enrich", False)
             enrich = st.checkbox("LLM: descriptions, synonyms, code meanings, rules, metrics",
-                                 value=False, disabled=not ON_DATABRICKS)
+                                 key="cx_enrich", disabled=not ON_DATABRICKS)
             docs_files = st.file_uploader("Business docs to ground it",
                                           type=["md", "txt", "csv", "json", "yaml", "yml"],
                                           accept_multiple_files=True, disabled=not enrich)
+            docs_files = keep_upload("kept_docs", docs_files) if enrich else docs_files
 
         go = False
         if section != "deploy" and not sapbo:
@@ -585,6 +635,7 @@ def submit_form_model(doc: dict, file_name: str) -> None:
     three_part = all(str(c.get("source_fqn") or "").count(".") == 2 for c in new["classes"].values())
     ss.runner = {"kind": "uc" if ON_DATABRICKS and three_part else None, "dialect": "databricks"}
     ss.ossie_loaded = {"key": None, "file": file_name, "notes": ["Loaded from the YAML form editor."]}
+    ss.pop("model_source", None)
     ss.onto = refresh_index(new)
     ss.selection, ss.last_nonce, ss.graph_msg = {"kind": None}, None, f"Loaded {file_name} from the form editor"
     ss.graph_key += 1
@@ -624,10 +675,21 @@ def open_text(text: str, file_name: str, path: str | None = None, force: bool = 
                     "validation errors** to open it anyway, or see the report.")
         ss.onto = load_ossie(rep, 0)
     gv.ensure(ss.onto)
+    ss.model_source = file_name if not path else None
     remember_model(path, model)
     ss.selection, ss.last_nonce, ss.graph_msg = {"kind": None}, None, f"Opened {file_name}"
     ss.graph_key += 1
     return None
+
+
+def then_network(open_model):
+    """Wrap an "open this model" callback: when it succeeds, the rerun its page asks for lands on Network."""
+    def opened(*args, **kwargs):
+        err = open_model(*args, **kwargs)
+        if not err:
+            ss["_goto"] = "network"
+        return err
+    return opened
 
 
 def open_rules_model(text: str, file_name: str) -> str | None:
@@ -676,7 +738,8 @@ if view == "deploy":
     st.stop()
 
 if view == "new" and source == "SAP BusinessObjects" and ss.get("sapbo_view", True):
-    sapbo_ui.workspace(open_text, uc_runner() if ON_DATABRICKS else None, ON_DATABRICKS, open_rules_model)
+    sapbo_ui.workspace(then_network(open_text), uc_runner() if ON_DATABRICKS else None, ON_DATABRICKS,
+                       then_network(open_rules_model))
     st.stop()
 
 
@@ -718,7 +781,7 @@ if view == "new":
 
 if view == "describe":
     st.caption(f"{VIEW_GROUP} › {VIEW_TITLE}")
-    export_ui.describe_tab(open_described_model)
+    export_ui.describe_tab(then_network(open_described_model))
     st.stop()
 if view == "form":
     st.caption(f"{VIEW_GROUP} › {VIEW_TITLE}")
@@ -726,8 +789,7 @@ if view == "form":
     st.stop()
 if view == "rules":
     st.caption(f"{VIEW_GROUP} › {VIEW_TITLE}")
-    rule_engine_ui.rule_engine_tab(onto, sapbo_ui.loaded_sources() if onto is not None else None,
-                                   open_rules_model)
+    rule_engine_ui.rule_engine_tab(onto, sapbo_ui.loaded_sources(), then_network(open_rules_model))
     st.stop()
 
 if onto is None:
@@ -787,8 +849,8 @@ if view == "network":
     left, right = st.columns([2.6, 1.2], gap="medium")
     with left:
         evt = network(onto, height=660, dark=theme.is_dark(), message=ss.graph_msg, selected=ss.selection,
-                      key=f"graph_{ss.graph_key}", engine=st.query_params.get("diagram"))
-        _eng = diagram_engine(st.query_params.get("diagram"))
+                      key=f"graph_{ss.graph_key}", engine=ss.get("diagram"))
+        _eng = diagram_engine(ss.get("diagram"))
         if _eng == "unity":
             st.caption("Concepts (yellow), their source tables (lavender) and metrics (rose) as in the Unity Ontology "
                        "graph view · tick types on and off in the checklist · **Filter** highlights matches · drag to "
@@ -1057,7 +1119,7 @@ if view == "ontology_yaml":
             if isinstance(new, dict) and "datasets" in new and "classes" not in new:
                 err = open_text(edited_yaml, "pasted.ossie.yaml")      # Apache Ossie: validate, then open
                 if err:
-                    raise ValueError(err + " The report is in the 🧩 Apache Ossie tab.")
+                    raise ValueError(err + " The report is on the Apache Ossie page.")
                 st.rerun()
             assert isinstance(new, dict) and "classes" in new and "object_properties" in new
             new.setdefault("layout", onto.get("layout", {}))
@@ -1071,7 +1133,7 @@ if view == "ontology_yaml":
             from modules.db_connection import get_user_token
             try:
                 v = store.save(yaml_text, lc.default_model_name(onto), get_user_token(), kind=store.ONTOLOGY,
-                               author=lc.current_user(), note="studio ontology (Ontology YAML tab)")
+                               author=lc.current_user(), note="studio ontology (Ontology YAML page)")
                 st.success(f"Saved {v.path} (as {v.written_as})")
                 lc.forget_store_cache()
             except Exception as e:  # noqa: BLE001
@@ -1137,7 +1199,7 @@ if view == "ossie":
     st.divider()
     st.subheader("💾 Publish to the Volume store")
     st.caption("Saves this Ossie export as a new version under ONTOLOGY_STORE (history, compare and restore are "
-               "in the 🕘 Versions tab). Deploy it next to its tables with ③ Deploy to Databricks.")
+               "on the Versions page). Deploy it next to its tables with **Deploy to Databricks**.")
     lc.save_box(onto, user_token(), key="ox")
 
     st.divider()

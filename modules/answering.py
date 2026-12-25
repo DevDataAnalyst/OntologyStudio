@@ -540,7 +540,7 @@ def readiness(onto: dict, runner_kind: str | None) -> dict:
         verdict, step = "no live data", ("Ask writes SQL but cannot run or check it on data: build or open the "
                                          "model from Unity Catalog tables (or a SQLite file).")
     elif pending:
-        verdict, step = "joins to review", f"Review {pending} suggested join(s) in the Network tab; Ask uses accepted ones."
+        verdict, step = "joins to review", f"Review {pending} suggested join(s) on the Network page; Ask uses accepted ones."
     elif n and described < n / 2:
         verdict, step = "partly described", (f"{n - described} of {n} tables have no business description: add them in "
                                              "the inspector or with LLM enrichment.")

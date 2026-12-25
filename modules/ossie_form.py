@@ -678,7 +678,7 @@ def _step_review(doc, i, rev, on_submit):
         c1, c2 = st.columns([1.1, 2])
         load = c1.checkbox("Load into Ontology Studio", value=on_submit is not None and rep.ok,
                            disabled=on_submit is None or not rep.ok,
-                           help="Replaces the model in the Network and other tabs with this one")
+                           help="Replaces the model on the Network and other pages with this one")
         c2.caption("Fix the errors above to load it into the studio; you can always download it."
                    if not rep.ok else "Submitting keeps your download below ready either way.")
         b1, _, b3 = st.columns([1, 2, 1.6])
@@ -690,7 +690,7 @@ def _step_review(doc, i, rev, on_submit):
         if load and on_submit is not None and rep.ok:
             on_submit(copy.deepcopy(final), name)
             s.fe_orig = yaml_text
-            _bump("Submitted: the model is loaded in Ontology Studio (see the Network tab). "
+            _bump("Submitted: the model is loaded in Ontology Studio (see the Network page). "
                   "Download it below to keep the file.", step=i)
         else:
             st.success("Submitted. Download the YAML below.")

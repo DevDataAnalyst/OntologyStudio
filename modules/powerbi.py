@@ -485,7 +485,7 @@ def relationships(onto: dict, include_dates: bool = True) -> list[dict]:
                      "To table": table_name(onto, sg["range"]), "To column": friendly(tc[0]),
                      "Cardinality": "Many to one (*:1)", "Cross filter": "Single", "Active": True,
                      "Property": "(suggested)", "Notes": "suggested from the data, not declared: accept it in the "
-                     "Network tab once confirmed", "_src": sg["domain"], "_tgt": sg["range"], "_fcol": fc[0],
+                     "Network page once confirmed", "_src": sg["domain"], "_tgt": sg["range"], "_fcol": fc[0],
                      "_tcol": tc[0]})
     # role-playing: several paths between the same two tables -> only one can be active
     by_pair = defaultdict(list)

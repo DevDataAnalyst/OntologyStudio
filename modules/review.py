@@ -210,7 +210,16 @@ def build_queue(onto: dict, traces: list[dict] | None = None, min_authority: flo
             "action": "held", "held": h["id"], "kind": h["kind"], "item": it,
             "domains": it.get("domains") or []})
 
-    # 8. model checks: grain, default joins, unlinked ids, measures without metrics, metrics that fail
+    # 8. doubts a user flagged on the Quick Insights or Business glossary pages
+    for f in onto.get("flags") or []:
+        items.append({
+            "id": f"flag:{f.get('id')}", "type": "flagged", "priority": 0.8,
+            "title": f"Check {f.get('subject') or 'a number'}",
+            "why": f"“{f.get('note', '')}”" + (f" (flagged by {f['by']}" if f.get("by") else " (flagged")
+                   + (f", {str(f.get('at'))[:10]})" if f.get("at") else ")"),
+            "action": "page", "term": f.get("subject") or "", "questions": [f.get("note", "")], "domains": []})
+
+    # 9. model checks: grain, default joins, unlinked ids, measures without metrics, metrics that fail
     from .modeling import lint
     items += lint(onto)
 
@@ -305,6 +314,9 @@ def draft_page(onto: dict, item: dict, use_llm: bool = False) -> tuple[str, str,
         facts = f"- Learned {s['kind']}: `{s['text']}`\n- Used {s['uses']}× by {len(s.get('users') or {})} people" + \
             "".join(f"\n- Author note: {c}" for c in s.get("comments") or [])
         links = [f"class:{c}" for c in s.get("classes") or []]
+    elif item["type"] == "flagged":
+        title = (item.get("term") or "Flagged number").capitalize()
+        facts = "A user flagged this as looking wrong:\n" + "\n".join(f"- {q}" for q in item.get("questions") or [])
     else:
         title = (item.get("term") or (item.get("classes") or ["Questions"])[0]).replace("_", " ").capitalize()
         facts = "Questions people asked that the ontology answered badly:\n" + \

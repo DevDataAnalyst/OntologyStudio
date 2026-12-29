@@ -14,7 +14,9 @@ Ontology Studio (`sql2ontology`) is a Streamlit app that runs on [Databricks App
 
 Every SQL statement runs **as the signed-in user** (on-behalf-of-user authorization), so Unity Catalog grants, row filters and column masks still apply. The app never reads data the user couldn't already read.
 
-On top of the modeled ontology, the studio keeps it governed and learning: **domains** that narrow what Ask searches, **certified** metrics and tables, governed wiki **pages**, **learned snippets** mined from query history with an authority score, a **review queue** that proposes what to promote or certify, and a **monitor** with request traces, feedback, cost and per-user budgets. An **Ask** page shows whether the ontology actually helps an LLM: it writes SQL for the same question with and without the ontology, side by side. Before any SQL it checks that the model covers the question, and a **SQL checker** tests every query against the model and the data (unknown columns, joins the model does not know, double counting, misspelled values, percent vs fraction) before you see it.
+**Business users don't need to read a diagram or SQL.** The **[Business glossary](#business-glossary)** explains every concept in plain words, with what it connects to and what the data says about it. **[Quick Insights](#quick-insights)** charts any number by any field, checks the result automatically and lets people flag what looks wrong.
+
+The studio also keeps the ontology governed and learning: **domains** that narrow what Ask searches, **certified** metrics and tables, governed wiki **pages**, **learned snippets** mined from query history with an authority score, a **review queue** that proposes what to promote or certify, and a **monitor** with request traces, feedback, cost and per-user budgets. An **Ask** page shows whether the ontology actually helps an LLM: it writes SQL for the same question with and without the ontology, side by side. Before any SQL it checks that the model covers the question, and a **SQL checker** tests every query against the model and the data (unknown columns, joins the model does not know, double counting, misspelled values, percent vs fraction) before you see it.
 
 **Setting it up in your own workspace?** Follow the step-by-step [Databricks setup guide](docs/setup/databricks-setup.md). To rebuild the app from scratch with an AI coding tool, give it [the rebuild prompt](docs/rebuild/ontology-studio-rebuild-prompt.md).
 
@@ -30,7 +32,7 @@ No Databricks workspace handy? The same engine runs locally on a SQLite file or 
 - [Navigation: one grouped sidebar](#navigation-one-grouped-sidebar)
 - [Source types: Databricks and Non-Databricks](#source-types-databricks-and-non-databricks)
 - [Walkthrough](#walkthrough)
-- [Features](#features): [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Rule Engine](#rule-engine-yaml-rules-from-metadata-to-ossie) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets)
+- [Features](#features): [Business glossary and Quick Insights](#for-business-users-business-glossary-and-quick-insights) · [Connect](#1-connect) · [Analyze](#2-analyze) · [Edit](#3-edit) · [Export](#4-export) · [Ask](#5-ask-test-the-ontology) · [Apache Ossie](#6-apache-ossie-validation-import-and-export) · [Rule Engine](#rule-engine-yaml-rules-from-metadata-to-ossie) · [Govern and learn](#7-govern-and-learn-domains-certification-pages-learned-snippets) · [Monitor](#8-monitor-traces-feedback-cost-and-budgets) · [Data dictionary](#9--data-dictionary-for-power-bi-developers) · [Genie pop-up](#10-genie-pop-up)
 - [Unity Ontology features: 🧭 Ontology Manager, OntoRank, MCP server, RDF / OWL / OKF](#unity-ontology-features-ontology-manager-ontorank-mcp-server) · [deploy plan](docs/unity/deploy-plan.md)
 - [SAP BusinessObjects migration workspace](#sap-businessobjects-migration-workspace)
 - [Model lifecycle: versions and deployment](#model-lifecycle-versions-and-deployment)
@@ -58,7 +60,9 @@ Every view is a page in the left sidebar, in five groups that follow the life of
 | | **Describe in English** | Write what the business has, one sentence per line, and get an Ossie model with no AI call |
 | | **YAML form editor** | Edit an Ossie model through six guided forms |
 | | **Rule Engine** | Convert metadata to Ossie with a YAML rule set you can read and change |
-| **Explore** | **Network** | See and edit classes and relationships on the diagram, with the inspector beside it |
+| **Explore** | **Business glossary** | Read every concept in plain words: what it means, what it connects to, its numbers and its data health |
+| | **Quick Insights** | Chart any number by any field, with automatic checks, and flag what looks wrong |
+| | **Network** | See and edit classes and relationships on the diagram, with the inspector beside it |
 | | **Lineage** | See what feeds a table and what it feeds, down to columns |
 | | **Tables** | List classes, relationships and suggestions; re-scan Unity Catalog for changes |
 | | **Domains** | Group tables and metrics by business area; set owners and certification |
@@ -69,8 +73,8 @@ Every view is a page in the left sidebar, in five groups that follow the life of
 | | **Semantic layer** | Edit value meanings and the glossary; review metrics, rules and synonyms |
 | | **Knowledge** | Write governed pages and learn snippets from query history |
 | | **Ontology YAML** | Edit the full ontology as text |
-| **Govern** | **Review queue** | Work through proposals, the modeling worklist and model checks |
-| | **Versions** | Save, compare, open, restore and publish versions; read the change log |
+| **Govern** | **Review queue** | Work through proposals, doubts flagged by users, the modeling worklist and model checks |
+| | **Versions** | Save, compare, open and restore versions; publish one to agents; read the change log |
 | | **Monitor** | Follow Ask requests, feedback, cost and token budgets |
 | **Publish** | **Apache Ossie** | Validate and export the model as Ossie YAML or JSON; save it to the store |
 | | **Export** | Check what an export would lose; download graph files |
@@ -87,7 +91,8 @@ Every view is a page in the left sidebar, in five groups that follow the life of
 
 **Good to know**
 
-- Each page has its own address, for example `/network` or `/dictionary`; **New model** is the app's root address `/`. An address opens the page, not your model: a new browser session or a reload starts with no model open, and pages that need one offer **New model** and **Open saved model**.
+- Each page has its own address, for example `/network`, `/glossary` or `/insights`; **New model** is the app's root address `/`. An address opens the page, not your model: a new browser session or a reload starts with no model open, and pages that need one offer **New model** and **Open saved model**.
+- Your choices on **Business glossary** and **Quick Insights** are kept while you visit other pages.
 - What you fill in on **New model** and **Open saved model** is kept while you visit other pages, uploaded files included. SAP BusinessObjects uploads are the exception: add them again if you come back before running the pipeline.
 - On the other pages, press **Save & continue**, **Apply** or **Save** before you leave. Text you have not submitted is cleared when you change page.
 
@@ -99,7 +104,7 @@ Every view is a page in the left sidebar, in five groups that follow the life of
 | ② Review & Update Existing Model | **Open saved model** |
 | ③ Deploy to Databricks | **Deploy to Databricks** |
 | Source, Analyze and Semantic layer settings in the sidebar | On the **New model** and **Open saved model** pages |
-| 18 tabs in one row | 22 pages in five groups, including the three above |
+| 18 tabs in one row | 24 pages in five groups, including the three above and two added since: **Business glossary** and **Quick Insights** |
 | Seven metric tiles, a readiness line and build warnings | The counts row and the readiness button |
 
 ### New model
@@ -148,7 +153,7 @@ The **New model** page starts with **Source type**. It decides which sources tha
 |---|---|---|---|
 | **Databricks** | Unity Catalog tables & views | available (inside Databricks Apps) | up to 100 tables and views from any catalog and schemas you can read, with your permissions |
 | **Non-Databricks** | SQLite database or `.sql` script | available | a SQLite file, or DDL in MySQL, Postgres, T-SQL, Oracle, Snowflake, Databricks, BigQuery, Redshift, DuckDB or Teradata |
-| Non-Databricks | SAP BusinessObjects (Universe + reports) | available | an [extract bundle](docs/sapbo/extract-bundle.md) of one Universe and its Web Intelligence reports, or [universe PDFs](docs/sapbo/universe-documents.md) from UDT or IDT; opens the SAP BO workspace below |
+| Non-Databricks | SAP BusinessObjects (Universe + reports) | available | an [extract bundle](docs/sapbo/extract-bundle.md) of one Universe and its Web Intelligence reports, [universe PDFs](docs/sapbo/universe-documents.md) from UDT or IDT, or a [live connection to the BO server](docs/sapbo/live-extraction.md); opens the SAP BO workspace below |
 | Non-Databricks | Snowflake | *coming soon* (placeholder) | planned: `INFORMATION_SCHEMA` through a connection stored as an app secret |
 | Non-Databricks | PostgreSQL | *coming soon* (placeholder) | planned: the catalog of a Postgres database (or Lakebase) through a secret |
 | Non-Databricks | Informatica CDGC (glossary overlay) | *coming soon* (placeholder) | planned: glossary terms, owners and certification from Informatica Cloud Data Governance & Catalog, layered on top of the tables |
@@ -159,13 +164,19 @@ A model built from a Non-Databricks source can still be versioned and deployed: 
 
 ## Walkthrough
 
-Steps 1 to 6 use the pages under **Build**, **Explore** and **Define**; step 7 saves and deploys. The screenshots of single pages were taken before the grouped sidebar, so the frame around them looks different; the content is the same. They use the AdventureWorks sample tables (`adventureworks.dbo`) in Unity Catalog; the network diagram uses the bundled `retail_star.db` sample. Click an image to see it full size.
+Steps 1 to 6 use the pages under **Build**, **Explore** and **Define**; step 7 saves and deploys. Step 1b is the one to show business users. The screenshots of single pages were taken before the grouped sidebar, so the frame around them looks different; the content is the same. They use the AdventureWorks sample tables (`adventureworks.dbo`) in Unity Catalog; the network diagram uses the bundled `retail_star.db` sample. Click an image to see it full size.
 
 ### 1. Pick tables, build, and edit the network
 
 On the **New model** page, choose the source type **Databricks**, then **Unity Catalog**, a catalog, one or more schemas and up to 100 tables, then click **Analyze & build**. The app opens the **Network** page, which draws the concepts, their source tables, their metrics and the relationships between them. Click a class to edit its role, description, synonyms, column roles and metrics in the inspector on the right.
 
 ![Network page in the dark theme: the retail sample with its concepts, source tables and metrics, and the inspector on the right](docs/images/navigation/dark-network.png)
+
+### 1b. Check the model with a business user
+
+Open **Business glossary** and pick a concept: is it described the way the business would say it, and does the data health list look right? Then open **Quick Insights**, pick a number they know, split it by month or customer, and type the total from a report they trust into **Expected total**. Anything that looks wrong goes to the Review queue with **Flag for review**. Both pages are described under [For business users](#for-business-users-business-glossary-and-quick-insights).
+
+![Quick Insights: freight by customer as a ranked bar chart, with the checks that the groups add up to the total and that every order has a customer](docs/images/explore/quick-insights-customer.png)
 
 ### 2. Review the ontology YAML
 
@@ -213,6 +224,48 @@ Save the model to the Volume store from the **Apache Ossie** page (or the **Vers
 
 ## Features
 
+### For business users: Business glossary and Quick Insights
+
+Two pages at the top of **Explore** show the model without diagrams, YAML or SQL. The glossary works on any open model. The charts and live checks need live data: Unity Catalog inside Databricks Apps, where queries run with your own permissions, or an uploaded SQLite file. Without it, the glossary shows what the model itself can say (for example whether a concept has an id) and Quick Insights shows the SQL it would run.
+
+#### Business glossary
+
+![Business glossary: concept cards, and the Customer concept with its meaning, connections, data health, chart and tiles](docs/images/explore/glossary-customer.png)
+
+- **Concept cards** in plain words with a record count, and a **Find a concept** box. Saved views are folded away under the core concepts. The page opens on the concept that most others link to.
+- **What it means:** the description from the model, or one written from its role when there is none.
+- **Connected to:** each relationship as a sentence (*A customer can have many orders*). Click one to open the other concept.
+- **Numbers about it:** the metrics that belong to the concept or can be split by it.
+- **Data health**, checked live: ids that repeat or are missing, links to records that don't exist, records nothing refers to (with examples), and empty descriptive fields.
+- **A chart** picked for the concept, with **Open in Quick Insights** to take it further, and tiles such as the number of records and orders per customer.
+
+#### Quick Insights
+
+![Quick Insights: freight by month of order date, with the definition of the number on the left and the checks below the chart](docs/images/explore/quick-insights-month.png)
+
+1. **What number?** Pick a metric by its business name. Certified ones come first and deprecated ones are left out, as are metrics whose SQL names other tables (use Ask or a metric view for those).
+2. **Split it by** a month, a year or a descriptive field of the metric's table or any table it links to. **More fields…** has the rest.
+3. **Only for** (optional) limits it to the values you pick, and **Expected total** (optional) compares the result with a number you trust.
+
+You get a chart over time or a ranked bar chart (top 10, top 25 or all), a **Table** switch, the **SQL**, and the path through the model that the split followed (*Order → has customer → Customer*). A card explains the number: a plain formula (*Adds up freight over every order*), its SQL, owner, status and synonyms. Results are kept until you press **Refresh**.
+
+Splits follow only links that lead to one record (many-to-one or one-to-one), and rows that match nothing are kept as a *(blank)* group, so a split does not double count unless the data itself breaks the model. **Checks** then look at the result:
+
+| Check | What it tells you |
+|---|---|
+| **Match** / **Double counted** / **Mismatch** | For sums and counts: whether the groups add up to the total worked out straight from the metric's own table. More than the total usually means duplicate keys on the "one" side of a link. |
+| **As expected** / **Differs** | Whether the total matches the number you typed |
+| **Gaps** / **No gaps** | Rows with no value for the split, such as orders without a customer, and months missing from the range |
+| **Part period** | The last month or year is far below the ones before it, so it may be incomplete |
+| **Future dates** / **Negative** | Periods in the future; groups below zero |
+| **Check** / **One value** | One group dominates the total; or every record has the same value |
+| **Not additive** | An average or a ratio, whose groups don't add up to the total |
+| **Capped** / **Empty** | Only the first 1,000 groups came back, so they are not compared with the total; or no data came back |
+
+**Flag for review** (on both pages) sends a note such as *"May is far too low"* to the [Review queue](#7-govern-and-learn-domains-certification-pages-learned-snippets) as **🚩 Flagged by a user**, with who sent it and when. Flags are saved with the model.
+
+The logic is in [`modules/explore.py`](modules/explore.py) and the pages in [`modules/explore_ui.py`](modules/explore_ui.py).
+
 ### 1. Connect
 
 On the **New model** page, first pick the **source type**. **Databricks** reads Unity Catalog. **Non-Databricks** takes files today; Snowflake, PostgreSQL and Informatica CDGC are named as *coming soon* (see `modules/sources.py`, the registry new connectors plug into).
@@ -222,6 +275,8 @@ On the **New model** page, first pick the **source type**. **Databricks** reads 
 - **Ossie YAML** (**Open saved model** → *Upload*): an [Apache Ossie](https://github.com/apache/ossie) semantic model (`.yaml`, `.yml` or `.json`). It is validated first (see [Apache Ossie](#6-apache-ossie-validation-import-and-export)) and loads into the editor when it passes.
 - **Saved version** (**Open saved model** → *Volume store*): open any version saved to the Volume store (needs [`ONTOLOGY_STORE`](#configuration)).
 - **Paste** (**Open saved model** → *Paste*): paste an Ossie model or a studio ontology YAML. The **Ontology YAML** page also accepts a pasted Ossie model: it is validated, then opened.
+- **SAP BusinessObjects**: an extract bundle, universe PDFs or a live BO server. See the [SAP BusinessObjects migration workspace](#sap-businessobjects-migration-workspace).
+- **Describe in English**: no database at all. Write one sentence per line (*A Customer has a name, an email (key) and a tier (one of gold, silver or bronze). An Order is placed by one Customer. Revenue is the sum of Order total.*) and the app builds an Ossie model from it, with no AI call. Lines it can't read are listed. **Open in the studio** loads the result.
 
 ### 2. Analyze
 
@@ -277,9 +332,10 @@ Guardrails:
 - The model is told to use only the classes and columns it was given.
 - It only fills **empty** descriptions and code meanings. It never overwrites what came from the schema.
 - Rules and metrics that point at unknown classes are dropped.
-- Everything it adds is tagged `provenance: docs/<file>` when a document supports it, or `provenance: llm` when it doesn't.
+- **Evidence check** ([`modules/grounding.py`](modules/grounding.py)): when the LLM says something comes from your document, the exact sentence it quotes must be found there. Proven items are tagged `provenance: docs/<file>` and keep the file, line and quote.
+- Code meanings, rules and metrics need that proof (and a metric must aggregate). What can't be proven is **held**, not added: it waits in the Review queue as **🔒 Unproven AI proposal**. Descriptions and synonyms that claim no document are added as `provenance: llm`.
 
-Classes go to the model in batches of 25, with up to 60,000 characters of your documents.
+Classes go to the model in batches of 25, with up to 60,000 characters of your documents. Answers are cached, so enriching the same model and documents again makes no new call; clear the cache on the **Export** page.
 
 ### 3. Edit
 
@@ -419,6 +475,8 @@ In the **Metric views** page you can:
 
 **Apache Ossie.** The **Apache Ossie** page exports the ontology as an Ossie `0.3.0.dev0` document (YAML or JSON) and validates it before you download it. See [below](#6-apache-ossie-validation-import-and-export).
 
+**The Export page** shows what a hand-off to another tool would lose. It writes the model in each format (Apache Ossie with and without the studio extension, metric views, Power BI, RDF / OWL, Neo4j CSV, GraphML and a Mermaid diagram), reads it back and counts what survived. Download the loss report as Markdown, and the graph files: Mermaid for GitHub or Confluence, GraphML for yEd or Gephi, and a zip for Neo4j. The page also sums up the evidence behind AI-written items.
+
 **Versions.** With `ONTOLOGY_STORE` set, **💾 Publish to the Volume store** (Apache Ossie page) or **💾 Save as new version** (🕘 Versions page) saves the model as Ossie YAML; **💾 Save version to Volume** in the Ontology YAML page saves the studio ontology. See [Model lifecycle](#model-lifecycle-versions-and-deployment).
 
 ### 5. Ask: test the ontology
@@ -547,6 +605,9 @@ Snippets with authority ≥ 0.35 (or promoted ones) go into the Ask prompt as ex
 | 👎 Feedback hotspot | 👎 or failed Ask requests, clustered by domain and the tables their SQL touched | draft a page |
 | 🕳️ Knowledge gap | words asked about twice or more that match nothing in the ontology | draft a page |
 | 🗂️ No domain | tables without a domain (domain-scoped questions skip them) | suggest domains |
+| 🧹 Model check | the model breaks a modeling rule (see [Modeling assistant](#modeling-assistant-re-scan-worklist-and-relationship-review)) | fix it in the model, dismiss |
+| 🔒 Unproven AI proposal | the LLM proposed a code meaning, rule or metric with no evidence in your documents | accept as reviewed, dismiss |
+| 🚩 Flagged by a user | someone pressed **Flag for review** in Business glossary or Quick Insights | draft a page, dismiss |
 
 Drafted pages use the Foundation Model when **Draft pages with the LLM** is on, otherwise a template filled with the evidence. They arrive as drafts, so they come back to the queue for certification.
 
@@ -573,7 +634,9 @@ The **📘 Data dictionary** page shows each data object the way a Power BI deve
 
 **Take it to Power BI** downloads a starter kit (data dictionary in Markdown, tables/columns/relationships/measures CSVs, `measures.dax`, a Date table and one `.pq` script per table). Profiling (row counts, nulls, distinct values, min/max) needs the build's profiling option; without it the dictionary still shows types, keys, relationships and measures.
 
----
+### 10. Genie pop-up
+
+**✨ Genie** in the sidebar opens a chat with a Databricks AI/BI Genie space on the same page: ask a question, see Genie's answer, its SQL and the result table, then ask follow-ups. Set `GENIE_SPACE_ID` to always use one space, or leave it empty to pick from the spaces you can see. It answers with your permissions and needs the `genie` user authorization scope.
 
 ---
 
@@ -586,7 +649,7 @@ health metrics, insights, source management, delegated stewardship, agent-assist
 actions, drift benchmarks, RDF / OWL / JSON-LD / OKF 0.3 / glossary / ontology-as-code import and export, and push / pull
 of Pages with the Databricks Pages API. Ask now records what it retrieved and what the answer cited.
 
-A second app, **`mcp-ontology-studio`** (`mcp_server/`), serves the ontology to any MCP agent with
+A second app, **`mcp-ontology-studio`** ([`mcp_server/`](mcp_server/README.md)), serves the **published** version of the ontology (see [Publish to agents](#publish-to-agents)) to any MCP agent with
 `ontology_search`, `ontology_get_asset_info`, `ontology_list_domains`, `ontology_list_actions`,
 `ontology_create_page` and `ontology_submit_feedback`. Results are filtered to what the caller can read; agents can only
 draft pages and send feedback, which stewards review.
@@ -598,7 +661,7 @@ draft pages and send feedback, which stewards review.
 ## SAP BusinessObjects migration workspace
 
 Picking **SAP BusinessObjects** as the source opens a workspace for the BO → Ossie → metric views → Power BI POC. It
-reads an [extract bundle](docs/sapbo/extract-bundle.md); the synthetic *CNR Finance* bundle (a fictional railway's
+reads an [extract bundle](docs/sapbo/extract-bundle.md), universe documents or a live BO server; the synthetic *CNR Finance* bundle (a fictional railway's
 finance Universe over the `cnfinance` catalog, 10 reports that exercise contexts, aggregate awareness, prompts,
 derived tables, custom SQL and report variables) is built in. Pick catalog and schema for the views, then **Run SAP BO
 pipeline**.
@@ -615,6 +678,10 @@ pipeline**.
 | 6 · Power BI | P1 DAX/TMDL measures, P2 SQL views per report block, P3 DAX extension-vs-override classifier, P4 Publish-to-Power BI notes |
 | 7 · Reconcile | BO SQL (transpiled to Databricks) vs. the metric view, per statement; runs on the warehouse in Databricks Apps |
 
+### Live extraction from a BO server
+
+Choose **BO server (live, no upload)**, enter the RESTful web services URL and a BO login, pick a universe and click **Extract from BO**. The app builds the same bundle in memory, with the Web Intelligence documents built on the universe if you want them. It needs BI 4.2 SP5 or later, and the app must be able to reach the server. REST alone does not return everything: the Data Foundation and object SQL come from the optional Java extractor in [`tools/sapbo-sl-extractor`](tools/sapbo-sl-extractor). Details and the CLI (`python -m modules.sapbo live`): [docs/sapbo/live-extraction.md](docs/sapbo/live-extraction.md).
+
 ### Universe documents (UDT / IDT PDFs)
 
 When nobody can run an extractor against the BO server, pick **Universe documents (PDF: UDT / IDT)** on the New model page
@@ -630,7 +697,7 @@ points the datasets at Unity Catalog; otherwise sources are placeholders `sap_bo
 [docs/sapbo/universe-documents.md](docs/sapbo/universe-documents.md). CLI:
 `python -m modules.sapbo docs <pdf>... -o runs/docs [--mapping map.csv]`.
 
-Deployment stays manual (download `deploy.sql`). Not done by the app: extraction from a live BO server, building the
+Deployment stays manual (download `deploy.sql`). Not done by the app: building the
 Power BI model or reports, and Publish to Power BI (a Databricks private preview). The CLI runs the same pipeline:
 `python -m modules.sapbo run -o runs/cnr`, and `python -m modules.sapbo recon --profile <p> --warehouse <id>`.
 
@@ -655,12 +722,14 @@ GRANT USE SCHEMA ON SCHEMA main.ontology TO `<app service principal application 
 GRANT READ VOLUME, WRITE VOLUME ON VOLUME main.ontology.store TO `<app service principal application id>`;
 ```
 
-(The application id is `service_principal_client_id` in `databricks apps get <app> -o json`.) Every save is a new file; nothing is overwritten:
+(The application id is `service_principal_client_id` in `databricks apps get <app> -o json`.) Every save is a new file, so no version is overwritten; only the `latest` and `published` copies change:
 
 ```
 <ONTOLOGY_STORE>/<model>/versions/<UTC stamp>.ossie.yaml      Apache Ossie model
 <ONTOLOGY_STORE>/<model>/versions/<UTC stamp>.ontology.yaml   studio ontology (Ontology YAML page)
-<ONTOLOGY_STORE>/<model>/latest.ossie.yaml                    newest Ossie version
+<ONTOLOGY_STORE>/<model>/latest.ossie.yaml                    newest Ossie version (a draft for agents)
+<ONTOLOGY_STORE>/<model>/published.ossie.yaml                 the version agents read
+<ONTOLOGY_STORE>/<model>/published.json                       which version that is, who published it and when
 <ONTOLOGY_STORE>/<model>/history.jsonl                        one JSON line per save
 ```
 
@@ -688,6 +757,8 @@ The **🕘 Versions** page:
 - **Unsaved changes since version …**: a diff between the version you opened (or last saved) and the open model.
 - **History**: a table of every version (time, kind, saved by, note, spec, errors, warnings, hash).
 - **Compare** any two versions as a unified diff, **Open in the studio**, **Restore as newest** (copies an old version forward as a new version; the history keeps everything) and **⬇️ Download**.
+
+<a id="publish-to-agents"></a>**Publish to agents.** Saving a version does not change what agents see. On the Versions page, **📣 Publish to agents** makes one saved Ossie version, with no validation errors, the one the MCP server reads. The page shows which version that is. The server picks up a change within 5 minutes by default.
 
 Saves from the older layout (`<model>/<stamp>.yaml`, before versions had their own folder) are listed as *legacy*. For local runs `ONTOLOGY_STORE` can be a plain folder (`./store`).
 
@@ -739,7 +810,7 @@ flowchart LR
     U(["Signed-in user"])
     subgraph APP["Databricks App · Streamlit (app.py)"]
         SEC["Build · Explore · Define · Govern · Publish"]
-        UI["New model · Open saved model: source, analysis options<br/>Pages: Network · Domains · Form editor · YAML · Apache Ossie<br/>Versions · Metric views · Semantic layer · Knowledge<br/>Review queue · Tables · Ask · Monitor"]
+        UI["New model · Open saved model: source, analysis options<br/>Explore: Business glossary · Quick Insights · Network · Lineage · Tables · Domains · Ask<br/>Define: Ontology Manager · Data dictionary · Metric views · Semantic layer · Knowledge · YAML<br/>Govern: Review queue · Versions · Monitor<br/>Publish: Apache Ossie · Export · Deploy"]
         ENG["Engine (modules/)"]
         SEC --> UI --> ENG
     end
@@ -750,6 +821,8 @@ flowchart LR
     WH --> TEL[("Delta table<br/>Ask traces (optional)")]
     ENG -- "app service principal" --> FM["Foundation Model endpoint"]
     ENG -- "as the user, else the app service principal" --> VOL[("UC Volume ONTOLOGY_STORE<br/>versioned models")]
+    VOL -- "published version" --> MCP["MCP server app<br/>(mcp_server/)"]
+    MCP --> AG(["AI agents"])
     ENG -- "as the user, else the app service principal" --> DVOL[("UC Volume in the tables' schema<br/>deployed model + deployments.json")]
 ```
 
@@ -769,13 +842,16 @@ store.py      versioned model store (history, diff, restore)      deploy.py   pl
 lifecycle_ui.py  Versions page, publish box, Deploy page
 governance.py  domains, certification, pages, UC tags      snippets.py  learned snippets + authority
 review.py      review queue, promotion, page drafts         telemetry.py traces, cost, budgets
+explore.py     glossary, splits, checks and data health     explore_ui.py  Business glossary and Quick Insights pages
+grounding.py   evidence check for AI proposals             loss_report.py what each export format keeps
+unity/         OntoRank, Ontology Manager, interchange      sapbo/, rules/ SAP BO pipeline and the rule engine
 ```
 
 ### Who runs what
 
 | Operation | Runs as | Needs |
 |---|---|---|
-| Browsing, profiling, discovery, lineage, query history, Ask queries, metric view deploys | **The signed-in user.** Databricks Apps forwards the user's token (`X-Forwarded-Access-Token`) and the app connects to the SQL warehouse with it. | The `sql` user authorization scope, and the user's own grants. |
+| Browsing, profiling, discovery, lineage, query history, Business glossary, Quick Insights and Ask queries, metric view deploys | **The signed-in user.** Databricks Apps forwards the user's token (`X-Forwarded-Access-Token`) and the app connects to the SQL warehouse with it. | The `sql` user authorization scope, and the user's own grants. |
 | LLM enrichment and Ask SQL generation | **The app's service principal** | `CAN_QUERY` on the serving endpoint (the `serving-endpoint` app resource). |
 | Deploying a model: every SQL statement, including the grants to the app | **The signed-in user** | `USE CATALOG` / `USE SCHEMA`, `CREATE VOLUME`, `MODIFY` (comments), `APPLY TAG`, `CREATE TABLE` (metric views), and the right to grant on the volume (owner or `MANAGE`) for *Let the app write the files* — as ticked. |
 | Saving and loading versions, writing deployed model files | **The user first** (Files API with the `files` scope, then the SQL warehouse), **then the app's service principal** | The user's `READ VOLUME` / `WRITE VOLUME`; for the service principal, the same grants (set once for `ONTOLOGY_STORE`, and by *Let the app write the files* for deploy targets). |
@@ -810,7 +886,7 @@ review.py      review queue, promotion, page drafts         telemetry.py traces,
    | SQL warehouse | `sql-warehouse` | Can use | Required. Every SQL statement. Injected as `SQL_WAREHOUSE_ID`. |
    | Serving endpoint | `serving-endpoint` | Can query | Optional. LLM enrichment and the Ask page. |
 
-   Under **User authorization**, add the **`sql`** scope, and **`files`** so the app can read and write volume files as the user. (`files.files` is the deprecated name of the same scope; use `files`.) Users are asked to consent again whenever the scope list changes.
+   Under **User authorization**, add the **`sql`** scope, **`files`** so the app can read and write volume files as the user, and **`genie`** for the ✨ Genie pop-up. (`files.files` is the deprecated name of the same scope; use `files`.) Users are asked to consent again whenever the scope list changes.
 
    Or with the CLI: save this as `app.json`, put in your warehouse ID, and run `databricks apps create --json @app.json`.
 
@@ -884,6 +960,8 @@ The app runs on [Free Edition](https://docs.databricks.com/aws/en/getting-starte
 | Run anything | `CAN USE` on the SQL warehouse |
 | See table size and last change in the data dictionary | `SELECT` on the table (for `DESCRIBE DETAIL`) |
 | Analyze tables | `USE CATALOG`, `USE SCHEMA` and `SELECT` on them |
+| Use Business glossary and Quick Insights | `SELECT` on the model's tables |
+| Chat in the Genie pop-up | access to the Genie space and its tables (with the `genie` scope on the app) |
 | See lineage | `SELECT` on `system.access.table_lineage` and `system.access.column_lineage` |
 | Mine joins and learned snippets from query history | `SELECT` on `system.query.history`. The SQL text is redacted unless the user is an account admin or in the `databricks_pii_access` group. |
 | Write or read domain / certification tags | `APPLY TAG` on the tables (write); tags are read from `information_schema.table_tags` |
@@ -899,7 +977,7 @@ A missing grant only switches off that signal or step. The app shows a warning a
 
 ## Configuration
 
-[`app.yaml`](app.yaml) sets the start command and these environment variables:
+[`app.yaml`](app.yaml) sets the start command and most of these environment variables. Add the ones marked *not set* when you need them:
 
 | Variable | In `app.yaml` | What it does |
 |---|---|---|
@@ -910,12 +988,16 @@ A missing grant only switches off that signal or step. The app shows a warning a
 | `DATABRICKS_CLIENT_ID` | set by the Apps runtime | The app's service principal. Shown on the Deploy page and used by *Let the app write the files* for its grants, and as the last way to read and write volume files. |
 | `STREAMLIT_SERVER_MAX_UPLOAD_SIZE` | `500` | Upload limit in MB. |
 | `NETWORK_DIAGRAM` | `unity` | Network diagram: `unity` (default, Unity Ontology graph-view look), `svelvet` or `d3` (the earlier diagrams, rollbacks). `?diagram=svelvet` in the URL overrides it for your own session, on every page. |
+| `GENIE_SPACE_ID` | empty | Genie space for the ✨ Genie pop-up. Empty lets each user pick from the spaces they can see. Optional. |
 | `TELEMETRY_TABLE` | empty (off) | `catalog.schema.table` to keep Ask traces and feedback in a Delta table. Optional. |
-| `ASK_DAILY_TOKEN_BUDGET` | `0` (no cap) | Default daily token budget per user for Ask; editable in the Monitor page. Optional. |
-| `FM_PRICE_PER_M_INPUT` / `FM_PRICE_PER_M_OUTPUT` | `0.50` / `1.50` | USD per million tokens used for cost estimates. Optional. |
+| `ASK_DAILY_TOKEN_BUDGET` | *not set* (`0`, no cap) | Default daily token budget per user for Ask; editable in the Monitor page. Optional. |
+| `FM_PRICE_PER_M_INPUT` / `FM_PRICE_PER_M_OUTPUT` | *not set* (`0.50` / `1.50`) | USD per million tokens used for cost estimates. Optional. |
+| `LLM_CACHE` / `LLM_CACHE_DIR` | *not set* (on, temporary folder) | `LLM_CACHE=off` stops caching enrichment answers; `LLM_CACHE_DIR` picks the folder. `LLM_REPLAY_ONLY=1` replays recorded answers and never calls the endpoint, for tests. Optional. |
+| `BO_REST_URL` / `BO_USER` / `BO_PASSWORD` / `BO_AUTH` / `BO_SDK_EXTRACT` | *not set* | Pre-fill the live SAP BO connection. Keep the password in a secret, not in `app.yaml`. Optional. |
 
-The app knows it is on Databricks when the Apps runtime sets `DATABRICKS_APP_NAME` (or `DATABRICKS_HOST`). Without them, the Unity Catalog source, lineage, query history, LLM enrichment and the Ask page are switched off.
+The MCP server app has its own settings (`ONTOLOGY_MODEL`, `READ_ONLY`, `ALLOWED_AGENTS` and others) in [`mcp_server/app.yaml`](mcp_server/app.yaml).
 
+The app knows it is on Databricks when the Apps runtime sets `DATABRICKS_APP_NAME` (or `DATABRICKS_HOST`). Without them, the Unity Catalog source, live lineage, query history, LLM enrichment and questions in Ask are switched off. Ask's other modes, Business glossary and Quick Insights still work on an uploaded SQLite file.
 
 ### Light and dark themes
 
@@ -943,7 +1025,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Upload `samples/retail_star.db` and click **Analyze & build**. To try versioning, set `ONTOLOGY_STORE=./store` before starting: versions are then saved as files in that folder. To try the Ossie checks, choose **Ossie YAML** and upload a file from `samples/ossie/`.
+Upload `samples/retail_star.db` and click **Analyze & build**, then open **Business glossary** and **Quick Insights** to see the model with live data. To try versioning, set `ONTOLOGY_STORE=./store` before starting: versions are then saved as files in that folder. To try the Ossie checks, choose **Ossie YAML** and upload a file from `samples/ossie/`.
 
 If `DATABRICKS_HOST` is set in your shell, unset it first. Otherwise the app thinks it is on Databricks and asks for a forwarded user token.
 
@@ -974,14 +1056,16 @@ Value-overlap checks run when the input can be loaded into SQLite. Validation no
 The rule engine has its own CLI: `python -m modules.rules <metadata file> [-r rules.yaml] [-o out/] [--report]`
 (see [docs/rules/rule-engine.md](docs/rules/rule-engine.md)).
 
+Two more: `python -m modules.sapbo` for the [SAP BusinessObjects pipeline](#sap-businessobjects-migration-workspace), and `python -m modules.unity` for [ontology-as-code, RDF and page sync](docs/unity/README.md).
+
 ## Tests
 
 ```bash
-python -m pip install -r requirements.txt pytest
+python -m pip install -r requirements.txt pytest "mcp>=1.12,<2"
 python -m pytest tests -q
 ```
 
-138 tests, no workspace needed (Databricks calls are faked):
+274 tests, no workspace needed (Databricks calls are faked). Three of them test the MCP server and need `mcp` 1.x: with 2.x they fail with `No module named 'mcp.server.fastmcp'`.
 
 | File | Covers |
 |---|---|
@@ -994,6 +1078,14 @@ python -m pytest tests -q
 | `tests/test_lifecycle.py` | The versioned store (save, history, diff, restore, legacy files), the SQL warehouse fallback statements, deployment plans and grants, execute with fallbacks, the source registry, the metric view spec (`fields`, `rely`, aggregate-only measures) |
 | `tests/test_powerbi.py` | The data dictionary: Power BI types, column settings, relationships, DAX, M, the starter kit |
 | `tests/test_profiling.py` | Personal-data rules and value withholding (SQLite, Unity Catalog, Ossie, hand edits), text date formats, samples, FK columns to tables outside the model, same-key one-to-one joins and the short-value guard, name-only descriptions, the profiling circuit breaker |
+| `tests/test_explore.py` | Business glossary and Quick Insights: plain names, splits, SQL on real data, every result check, data health, flags, the two pages |
+| `tests/test_navigation.py` | Every page opens, with and without a model |
+| `tests/test_graph_component.py`, `tests/test_lineage.py` | The network diagram switch; the lineage explorer and field explanations |
+| `tests/test_grounding_exports.py` | The evidence check, the AI answer cache, the loss report, graph exports, Describe in English |
+| `tests/test_genie_link.py` | The Genie pop-up |
+| `tests/test_rules.py` | The rule engine |
+| `tests/test_sapbo*.py` (4 files) | The SAP BO pipeline, Analyze Metadata, universe documents, live extraction |
+| `tests/test_unity.py` | OntoRank, Ontology Manager, agent tools, interchange formats, drift, page sync |
 
 ## Troubleshooting
 
@@ -1011,6 +1103,9 @@ python -m pytest tests -q
 | `SQL_WAREHOUSE_ID` looks like a placeholder after a redeploy | Keep `valueFrom: sql-warehouse` in `app.yaml` and add the warehouse as the `sql-warehouse` app resource. |
 | Git deploy fails with *No command to run* or *Sparse checkout pattern* | Leave **Source code path** empty. |
 | Locally the app asks for a forwarded user token | `DATABRICKS_HOST` is set in your shell; unset it. |
+| Quick Insights says *Live data isn't connected* | The model came from a file with no data (Ossie, YAML or DDL), or its tables are in Unity Catalog and the app runs locally. Build it from Unity Catalog in Databricks Apps, or from a SQLite file. |
+| Quick Insights has no numbers to pick, or one is missing | The model has no metric yet, or the metric is deprecated or its SQL names another table. Add one on **Metric views** or **Semantic layer**. |
+| Agents still get the old model after a save | Saving makes a draft. Press **📣 Publish to agents** on the Versions page. |
 
 ## Samples
 
@@ -1026,6 +1121,7 @@ python -m pytest tests -q
 | `samples/sapbo/universe_docs/` | Synthetic universe PDFs: a UDT print, an IDT Business Layer + Data Foundation pair, and a Business-Layer-only PDF holding two universes (`make_samples.py` rebuilds them). |
 | `samples/sapbo/cnr_finance/` | Synthetic SAP BO extract bundle: the CNR Finance Universe, 10 Web Intelligence reports and the BO → `cnfinance` table mapping. |
 | `samples/query_logs/northwind_query_log.csv` | 60 Northwind queries by five people from dashboards, notebooks, Genie spaces, a job and the SQL editor, with comments, a popular `net_revenue` and a competing naive `revenue`, for learned snippets and the review queue. |
+| `samples/unity/` | A Northwind business glossary in Markdown and CSV, to try document snippets and glossary import in the Ontology Manager. |
 
 ## Project layout
 
@@ -1036,6 +1132,9 @@ cli.py                          The same engine from the command line
 requirements.txt                Python dependencies
 NOTICE                          Credits for the Apache-2.0 code adapted from auto-ontology-mcp and NVIDIA Auto Ontology
 components/ontology_graph/      Editable network diagram (D3.js, bundled)
+components/ontology_graph_unity/, ontology_graph_svelvet/   The default Unity-style diagram and the Svelvet one
+components/lineage_graph/       Lineage diagram (React Flow, bundled)
+frontend/                       Sources of the Svelvet and React Flow components
 components/theme_watcher/       Hidden helper that reruns the app when the user switches light/dark
 .streamlit/config.toml          Light ([theme.light]) and dark ([theme.dark]) themes, fonts
 static/fonts/                   Self-hosted Raleway, Roboto and Roboto Mono (OFL)
@@ -1048,6 +1147,8 @@ modules/profiling.py            Personal-data rules, text date formats, samples,
 modules/discovery.py            Primary key inference, relationship discovery and scoring
 modules/ontology_builder.py     Relational → ontology mapping, YAML, validation, synonyms index
 modules/semantics.py            Fact/dimension and measure/dimension classification, base metrics
+modules/explore.py              Business glossary and Quick Insights: plain names, splits, SQL, result checks, data health
+modules/explore_ui.py           The two pages and their charts
 modules/ontology_edit.py        Edits: add, repoint and delete relationships, rename, roles, metrics
 modules/graph_component.py      Diagram ⇄ ontology bridge
 modules/metric_views.py         Databricks metric view YAML 1.1 and DDL; suggestions and checks for the builder
@@ -1057,6 +1158,8 @@ modules/deploy.py               Plan and run a deployment next to the tables
 modules/lifecycle_ui.py         🕘 Versions page, publish box and the Deploy page
 modules/sources.py              Source types (Databricks / Non-Databricks) and planned connectors
 modules/llm_enrich.py           Optional LLM semantic layer
+modules/grounding.py            Evidence check for what the LLM proposes
+modules/llm_cache.py            Cache of LLM answers
 modules/ask.py                  Text-to-SQL test bench (ontology vs. baseline)
 modules/sqlcheck.py             SQL checker: guard, model names, joins, fan-out, value and scale probes; value lookups
 modules/answering.py            Join paths, coverage check, verified examples, glossary, readiness, prompt context
@@ -1074,19 +1177,29 @@ modules/telemetry.py            Ask traces, feedback, token cost, budgets, wareh
 modules/governance_ui.py        Domains, Knowledge, Review queue, Ask and Monitor pages
 modules/powerbi.py              Power BI view: types, column settings, grain, relationships, SQL→DAX, M, starter kit
 modules/dictionary_ui.py        📘 Data dictionary page
-tests/test_ossie.py             Ossie checks and round trip (python tests/test_ossie.py)
-tests/test_ossie_form.py        YAML form editor
-tests/test_navigation.py        Every page opens, with and without a model
-tests/test_rules.py             Rule engine: adapters, rule checks, adaptation, suggestions, CLI
-tests/test_governance.py        Domains, snippets, review queue, governance round trip through Ossie
-tests/test_lifecycle.py         Versioned store, deployment plan, source registry, metric view builder
-tests/test_ask.py               Ask engine: Decimal-safe prompts, focus, JSON answers, self-correction
-tests/test_powerbi.py           Data dictionary: Power BI types, settings, relationships, DAX, M, starter kit
-tests/test_answering.py         SQL checker, join paths, coverage check, verified examples, glossary, readiness
-tests/test_modeling.py          Re-scan, worklist, roles and default joins, relationship review, model checks, change log
-tests/test_profiling.py         Personal data, text dates, samples, unmatched FK columns, same-key joins, circuit breaker
+modules/ossie_form.py           YAML form editor
+modules/plain_schema.py         Describe in English: sentences → Ossie
+modules/loss_report.py          What each export format keeps
+modules/graph_export.py         Mermaid, GraphML and Neo4j files
+modules/export_ui.py            Export and Describe in English pages
+modules/lineage.py              Lineage explorer data (Unity Catalog or saved with the model)
+modules/lineage_ui.py           🧬 Lineage page
+modules/field_logic.py          Plain-language notes on how a derived column is calculated
+modules/genie_link.py           ✨ Genie pop-up
+modules/guide_ui.py             ❓ Help & FAQ in English and French
+modules/unity/                  OntoRank, documents, stewardship, benchmarks, interchange, Databricks page sync, CLI
+modules/unity_ui.py             🧭 Ontology Manager page
+modules/sapbo/                  SAP BO bundles, universe documents, live extraction, pipeline, CLI
+modules/sapbo_ui.py             SAP BusinessObjects workspace
+modules/sapbo_analyze_ui.py     🔎 Analyze Metadata tab
+mcp_server/                     MCP server app that serves the published model to agents
+scripts/build_mcp_app.py        Builds the MCP server app folder for deployment
+tools/sapbo-sl-extractor/       Java extractor for the Data Foundation and object SQL of a universe
+tests/                          Test suite, file by file under Tests above
 samples/                        Sample databases, scripts, docs and their generated outputs
 docs/images/                    Screenshots and the network diagram used in this README
+docs/setup/, docs/rebuild/      Databricks setup guide; AI rebuild prompt
+docs/sapbo/, docs/rules/, docs/unity/   Guides to the SAP BO workspace, the rule engine and the Unity Ontology features
 ```
 
 ## Change history
@@ -1095,6 +1208,7 @@ docs/images/                    Screenshots and the network diagram used in this
 |---|---|---|
 | [#1](https://github.com/DevDataAnalyst/OntologyStudio/pull/1) | 2026-11-12 | Govern and learn: domains, certified metrics, pages, learned snippets, review queue, Monitor tab |
 | [#2](https://github.com/DevDataAnalyst/OntologyStudio/pull/2) | 2026-11-12 | Ask: Decimal-safe ontology prompt; plan, check and self-correct the SQL |
+| [#3](https://github.com/DevDataAnalyst/OntologyStudio/pull/3) | 2026-11-20 | Data dictionary for Power BI developers |
 | [#4](https://github.com/DevDataAnalyst/OntologyStudio/pull/4) | 2026-11-13 | Step-by-step YAML form editor tab and Chromium-style tabs |
 | [#5](https://github.com/DevDataAnalyst/OntologyStudio/pull/5) | 2026-11-18 | Light (Anthropic-inspired) and dark (Spotify-inspired) themes with a theme watcher |
 | [#6](https://github.com/DevDataAnalyst/OntologyStudio/pull/6) | 2026-11-18 | Arial for every font in the UI |
@@ -1104,14 +1218,45 @@ docs/images/                    Screenshots and the network diagram used in this
 | [#10](https://github.com/DevDataAnalyst/OntologyStudio/pull/10) | 2026-11-19 | Metric views follow the current Databricks YAML 1.1 reference (`fields`, `rely`, aggregate-only measures, synonyms, display names) |
 | [#11](https://github.com/DevDataAnalyst/OntologyStudio/pull/11) | 2026-11-19 | README: full rewrite with lifecycle, deploy, Free Edition and troubleshooting |
 | [#12](https://github.com/DevDataAnalyst/OntologyStudio/pull/12) | 2026-11-19 | Metric views: guided ➕ New metric view builder |
-| [#13 to #43](https://github.com/DevDataAnalyst/OntologyStudio/pulls?q=is%3Apr+is%3Amerged) | 2026-11-19 to 2026-12-24 | See the merged pull requests on GitHub |
-| [#44](https://github.com/DevDataAnalyst/OntologyStudio/pull/44) | | Grouped sidebar navigation instead of the section switch and 18 tabs; compact page header |
+| [#13](https://github.com/DevDataAnalyst/OntologyStudio/pull/13) | 2026-11-20 | Ask: SQL checker, coverage check, join paths, verified examples, glossary, readiness |
+| [#14](https://github.com/DevDataAnalyst/OntologyStudio/pull/14) | 2026-11-20 | Modeling assistant: re-scan, worklist, roles and default joins, model checks, change log |
+| [#16](https://github.com/DevDataAnalyst/OntologyStudio/pull/16) | 2026-11-20 | Emojis on the section labels |
+| [#17](https://github.com/DevDataAnalyst/OntologyStudio/pull/17) | 2026-11-20 | Section numbers removed, larger labels |
+| [#18](https://github.com/DevDataAnalyst/OntologyStudio/pull/18) | 2026-11-20 | Help & FAQ in English and French |
+| [#19](https://github.com/DevDataAnalyst/OntologyStudio/pull/19) | 2026-11-22 | NVIDIA Auto Ontology's profiling rules |
+| [#20](https://github.com/DevDataAnalyst/OntologyStudio/pull/20) | 2026-11-22 | Light and dark themes in the corporate palette, Raleway and Roboto |
+| [#21](https://github.com/DevDataAnalyst/OntologyStudio/pull/21) | 2026-11-22 | Six-step lean layout (no longer in `main`) |
+| [#22](https://github.com/DevDataAnalyst/OntologyStudio/pull/22) | 2026-11-23 | Governance visualization on top of #21 (no longer in `main`) |
+| [#23](https://github.com/DevDataAnalyst/OntologyStudio/pull/23) | 2026-11-27 | SAP BusinessObjects migration workspace |
+| [#24](https://github.com/DevDataAnalyst/OntologyStudio/pull/24) | 2026-11-27 | SAP BO fixes from the live check on `cnfinance` |
+| [#25](https://github.com/DevDataAnalyst/OntologyStudio/pull/25) | 2026-11-29 | Svelvet network diagram |
+| [#26](https://github.com/DevDataAnalyst/OntologyStudio/pull/26) | 2026-11-29 | Lineage page: table and column lineage |
+| [#27](https://github.com/DevDataAnalyst/OntologyStudio/pull/27) | 2026-11-29 | Lineage: how a gold field is calculated |
+| [#28](https://github.com/DevDataAnalyst/OntologyStudio/pull/28) | 2026-12-11 | SAP BO universe PDFs (UDT and IDT) to Ossie |
+| [#29](https://github.com/DevDataAnalyst/OntologyStudio/pull/29) | 2026-12-11 | Lineage catalog fallback; zip upload for universe documents |
+| [#30](https://github.com/DevDataAnalyst/OntologyStudio/pull/30) | 2026-12-11 | Universe document zips with a mapping CSV |
+| [#31](https://github.com/DevDataAnalyst/OntologyStudio/pull/31) | 2026-12-14 | SAP BO: Analyze Metadata |
+| [#32](https://github.com/DevDataAnalyst/OntologyStudio/pull/32) | 2026-12-14 | Databricks setup guide and AI rebuild prompt |
+| [#33](https://github.com/DevDataAnalyst/OntologyStudio/pull/33) | 2026-12-15 | Rule Engine |
+| [#34](https://github.com/DevDataAnalyst/OntologyStudio/pull/34) | 2026-12-17 | Ontology Manager, OntoRank, MCP server, RDF / OWL / OKF |
+| [#35](https://github.com/DevDataAnalyst/OntologyStudio/pull/35) | 2026-12-17 | Unity-style network diagram, now the default |
+| [#36](https://github.com/DevDataAnalyst/OntologyStudio/pull/36) | 2026-12-18 | Genie shortcut in the sidebar |
+| [#37](https://github.com/DevDataAnalyst/OntologyStudio/pull/37) | 2026-12-18 | Genie opens in a pop-up |
+| [#38](https://github.com/DevDataAnalyst/OntologyStudio/pull/38) | 2026-12-18 | Genie pop-up: the `genie` scope, and recovery when spaces can't be listed |
+| [#39](https://github.com/DevDataAnalyst/OntologyStudio/pull/39) | 2026-12-21 | Evidence-checked enrichment, export loss report, graph files, Describe in English |
+| [#42](https://github.com/DevDataAnalyst/OntologyStudio/pull/42) | 2026-12-24 | Live extraction from a BO server |
+| [#43](https://github.com/DevDataAnalyst/OntologyStudio/pull/43) | 2026-12-24 | Agents read only the published version; metrics use real column names |
+| [#44](https://github.com/DevDataAnalyst/OntologyStudio/pull/44) | 2026-12-25 | Grouped sidebar navigation instead of the section switch and 18 tabs; compact page header |
+| [#45](https://github.com/DevDataAnalyst/OntologyStudio/pull/45) |  | Business glossary and Quick Insights pages; README update |
 
 ## Security and governance notes
 
 - **No credentials in the code or config.** The app uses the identity the Apps runtime injects, plus the user's forwarded token. The warehouse ID comes from an app resource.
 - **Parameterized SQL.** Values go through named parameters. Catalog, schema and table names are checked against `[A-Za-z0-9_-]` and back-quoted.
 - **Read-only Ask.** Generated SQL runs only if it is a single `SELECT` or `WITH` statement.
+- **Quick Insights and Business glossary** build their own `SELECT` queries from the model; no LLM is involved. They read values live with your permissions and do not add query results to the model.
+- **Flags carry names.** A flag keeps the note, who sent it and when, and is saved and exported with the model.
+- **Agents see only what was published**, filtered to the tables the caller can read. They can draft pages and send feedback, never change the model directly.
 - **Personal data stays out of the model.** Columns named like personal data (emails, phones, names and addresses of people, …) are never sampled; the model keeps their counts and a `pii` tag, not their values, so the LLM, exports and saved versions never see them.
 - **What the LLM sees.** Enrichment sends class, column and relationship names, comments, sample values and enumerations, plus the documents you upload, to the serving endpoint in your workspace. Turn off profiling for tables whose values should not be in a prompt.
 - **Provenance.** Classes, columns, relationships, code meanings, rules and metrics carry a `provenance` tag: `schema`, `profile`, `inferred`, `discovered`, `heuristic`, `manual`, `docs/<file>`, `llm`, `learned` (promoted from a snippet) or `review` (drafted from the review queue).
@@ -1125,10 +1270,10 @@ docs/images/                    Screenshots and the network diagram used in this
 
 Ideas the current design leaves room for, none of them built yet:
 
-- a golden question set that re-runs the Ask comparison on every ontology change,
+- live connectors for Snowflake, PostgreSQL and Informatica CDGC,
+- running the golden questions automatically on every ontology change (today you run them under **📏 Drift** in the Ontology Manager),
 - a clarifying question when the coverage check finds a gap (today Ask names the gap and answers the rest),
-- converters from Ossie to other semantic layers (dbt, LookML, Power BI),
-- MCP tools so external agents can query the ontology.
+- converters from Ossie to dbt and LookML.
 
 ## License
 

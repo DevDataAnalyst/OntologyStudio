@@ -447,7 +447,7 @@ def _experts(onto):
 TYPE_LABEL = {"popular-snippet": "🔥 Popular snippet", "conflict": "⚖️ Conflicting definitions",
               "uncertified": "📝 Needs certification", "negative-feedback": "👎 Feedback hotspot",
               "knowledge-gap": "🕳️ Knowledge gap", "unassigned": "🗂️ No domain", "lint": "🧹 Model check",
-              "held": "🔒 Unproven AI proposal"}
+              "held": "🔒 Unproven AI proposal", "flagged": "🚩 Flagged by a user"}
 REVIEW_MODES = ["✅ Review queue", "🧭 Modeling worklist"]
 
 
@@ -524,7 +524,7 @@ def _review_actions(onto, it):
         elif it["kind"] == "page":
             with st.expander("Read the page"):
                 st.markdown(a.get("body") or "")
-    elif it["type"] in ("negative-feedback", "knowledge-gap"):
+    elif it["type"] in ("negative-feedback", "knowledge-gap", "flagged"):
         if cols[0].button("📄 Draft a page", key=f"dp_{k}"):
             _draft(onto, it)
     elif it["type"] == "unassigned":

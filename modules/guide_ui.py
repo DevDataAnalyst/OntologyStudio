@@ -54,6 +54,16 @@ _GUIDE = {
             descriptions, synonyms, meanings, rules and metrics from documents you provide; review every draft.""",
         ),
         (
+            "📊 Where should a business user start?",
+            """Open **Business glossary** to read each concept in plain words: what it means, what it connects to,
+            the numbers about it and whether its data looks healthy. In **Quick Insights**, pick a number, choose
+            how to split it, and read the chart and the checks under it. Enter an **Expected total** to compare
+            the result with a report you trust.
+
+            If something looks wrong, use **Flag for review**: your note goes to the **Review queue**. Charts need
+            live data, from Unity Catalog in Databricks Apps or from an uploaded SQLite file.""",
+        ),
+        (
             "🛠️ How do I edit and check the model?",
             """In **Network**, select a class or relationship to edit it in the inspector. Drag classes to
             arrange them. Use **＋ Connect** to add a join; accept or reject suggested joins after checking the
@@ -192,6 +202,18 @@ _GUIDE = {
             accepter. L'historique des requêtes et la lignée demandent Databricks et les permissions nécessaires.
             L'IA peut proposer des descriptions, synonymes, significations, règles et mesures à partir de vos
             documents ; relisez chaque proposition.""",
+        ),
+        (
+            "📊 Par où commencer quand on est utilisateur métier ?",
+            """Ouvrez **Business glossary** (glossaire métier) pour lire chaque notion en mots simples : sa
+            définition, ses liens, ses chiffres et l'état de ses données. Dans **Quick Insights** (aperçus
+            rapides), choisissez un chiffre et la façon de le répartir, puis lisez le graphique et les contrôles
+            affichés dessous. Saisissez un **Expected total** (total attendu) pour comparer le résultat avec un
+            rapport fiable.
+
+            Si quelque chose semble faux, utilisez **Flag for review** (signaler) : votre note arrive dans la
+            **Review queue** (file de révision). Les graphiques demandent des données accessibles, depuis Unity
+            Catalog dans Databricks Apps ou depuis un fichier SQLite importé.""",
         ),
         (
             "🛠️ Comment modifier et vérifier le modèle ?",

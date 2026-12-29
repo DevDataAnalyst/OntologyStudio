@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 APP = str(pathlib.Path(__file__).resolve().parents[1] / "app.py")
 SAMPLE = pathlib.Path(__file__).resolve().parents[1] / "samples" / "retail_star.ontology.yaml"
-PAGES = ["new", "open", "describe", "form", "rules", "network", "lineage", "tables", "domains", "ask", "manager",
+PAGES = ["new", "open", "describe", "form", "rules", "glossary", "insights", "network", "lineage", "tables", "domains", "ask", "manager",
          "dictionary", "metric_views", "semantic", "knowledge", "ontology_yaml", "review", "versions", "monitor",
          "ossie", "export", "deploy"]
 
@@ -39,7 +39,7 @@ def test_each_page_opens_without_a_model(page):
     assert page in ("describe", "form", "rules", "deploy") or at.header[0].value
 
 
-TITLES = {"network": "Network", "tables": "Tables", "dictionary": "Data dictionary", "ossie": "Apache Ossie",
+TITLES = {"glossary": "Business glossary", "insights": "Quick Insights", "network": "Network", "tables": "Tables", "dictionary": "Data dictionary", "ossie": "Apache Ossie",
           "versions": "Versions", "export": "Export", "semantic": "Semantic layer"}
 
 

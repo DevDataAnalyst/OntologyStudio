@@ -45,6 +45,7 @@ from modules import rule_engine_ui
 from modules import export_ui
 from modules import unity_ui
 from modules import genie_link
+from modules import explore_ui
 from modules import answering as an
 from modules import metric_views as mv
 from modules import mv_builder_ui as mvb
@@ -150,6 +151,8 @@ VIEWS = {
     "describe": ("Build", "Describe in English", ":material/edit_note:", False),
     "form": ("Build", "YAML form editor", ":material/dynamic_form:", False),
     "rules": ("Build", "Rule Engine", ":material/rule:", False),
+    "glossary": ("Explore", "Business glossary", ":material/import_contacts:", True),
+    "insights": ("Explore", "Quick Insights", ":material/query_stats:", True),
     "network": ("Explore", "Network", ":material/hub:", True),
     "lineage": ("Explore", "Lineage", ":material/account_tree:", True),
     "tables": ("Explore", "Tables", ":material/table_chart:", True),
@@ -190,7 +193,7 @@ section = {"new": "create", "open": "update", "deploy": "deploy"}.get(view, "mod
 
 # Keep the source choices when the user leaves the connect page and comes back (Streamlit drops the state of
 # widgets that are not drawn on a run).
-for _k in [k for k in ss.keys() if isinstance(k, str) and (k.startswith(("src_", "cx_", "sv_ver_")) or k in (
+for _k in [k for k in ss.keys() if isinstance(k, str) and (k.startswith(("src_", "cx_", "sv_ver_", "qc_", "gl_")) or k in (
         "open_from", "uc_pick", "sv_model", "sv_force", "sb_paste", "paste_force", "sapbo_mode", "sapbo_catalog", "sapbo_schema", "sapbo_rm",
         "sapbo_view"))]:
     ss[_k] = ss[_k]
@@ -1340,6 +1343,10 @@ if view == "tables":
 # =========================================================================== #
 # Governed + learned knowledge, Ask, Monitor
 # =========================================================================== #
+if view == "glossary":
+    explore_ui.glossary_page(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, goto, commit)
+if view == "insights":
+    explore_ui.quick_insights_page(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, goto, commit)
 if view == "lineage":
     lineage_tab(onto, uc_runner, ON_DATABRICKS)
 if view == "domains":

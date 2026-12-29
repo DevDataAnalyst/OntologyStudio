@@ -248,7 +248,7 @@ def quick_check_page(onto: dict, runner: dict, uc_runner, on_databricks: bool, g
                 return
             df.columns = ["grp", "value"][:len(df.columns)]
             rows = list(df.itertuples(index=False, name=None))
-            checks = ex.check(onto, m, split, rows, total, expected)
+            checks = ex.check(onto, m, split, rows, total, expected, truncated=len(rows) >= ex.MAX_GROUPS)
             shown_total = total if total is not None else pd.to_numeric(df["value"], errors="coerce").sum()
             head, tools = st.columns([1, 1.6], vertical_alignment="bottom")
             head.markdown(f'<p class="os-ex-big">{ex.fmt(shown_total)}</p>', unsafe_allow_html=True)

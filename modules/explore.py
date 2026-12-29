@@ -23,6 +23,7 @@ from . import answering as an
 from .ontology_builder import label as _words, plural as _plural
 
 GRAINS = ("month", "year")
+MAX_GROUPS = 1000
 TIME_TYPES = ("xsd:date", "xsd:dateTime", "xsd:datetime")
 STRINGY = ("xsd:string",)
 
@@ -125,10 +126,21 @@ def measures(onto: dict) -> list[dict]:
     """Metrics a business user can explore: a known base class and SQL; certified first, deprecated left out."""
     classes = onto.get("classes", {})
     ms = [m for m in onto.get("metrics", []) if m.get("base_class") in classes and m.get("sql")
-          and m.get("status") != "deprecated"]
+          and m.get("status") != "deprecated" and not other_tables(onto, m)]
     rank = {"sum": 0, "count": 1, "count_distinct": 2, "avg": 3, "min": 4, "max": 4}
     return sorted(ms, key=lambda m: (m.get("status") != "certified", not MONEY.search(str(m.get("name"))),
                                      rank.get(agg_kind(m["sql"])[0], 5)))
+
+
+def other_tables(onto: dict, m: dict) -> set[str]:
+    """Tables other than its own that a metric's SQL names (customer.c_customer_sk). Quick check runs a metric
+    over its base table only, so such model-level metrics are left out."""
+    c = onto.get("classes", {}).get(m.get("base_class")) or {}
+    own = {str(x).lower() for x in (m.get("base_class"), c.get("source_table"),
+                                    str(c.get("source_fqn") or "").rpartition(".")[2]) if x}
+    sql = re.sub(r"'[^']*'", "''", str(m.get("sql") or ""))
+    quals = {q.lower() for q in re.findall(r"[`\"]?([A-Za-z_]\w*)[`\"]?\s*\.\s*[`\"]?[A-Za-z_]", sql)}
+    return quals - own
 
 
 MONEY = re.compile(r"amount|revenue|sales|price|value|cost|total|freight", re.I)
@@ -277,7 +289,7 @@ def _where(aliases: dict, filt: dict | None, dialect: str | None) -> str:
 
 
 def build(onto: dict, m: dict, split: dict, dialect: str | None = "databricks", filt: dict | None = None,
-          max_groups: int = 1000) -> dict:
+          max_groups: int = MAX_GROUPS) -> dict:
     """SQL for a metric split by a field, the metric's total straight from its own table (no joins), and the
     values a filter can take. The metric's SQL runs over the base table's own columns, so it is wrapped around a
     subquery that adds the group as one more column."""
@@ -342,10 +354,16 @@ def _months(a: str, b: str) -> list[str]:
 
 
 def check(onto: dict, m: dict, split: dict, rows: list[tuple], total=None, expected=None,
-          today: dt.date | None = None) -> list[dict]:
+          today: dt.date | None = None, truncated: bool = False) -> list[dict]:
     """Automatic checks of a split result. rows = [(group, value), ...]. Each check is
-    {"level": "ok" | "warn" | "info", "text": ..., "tag": ...}."""
+    {"level": "ok" | "warn" | "info", "text": ..., "tag": ...}. truncated: the query hit its group limit, so the
+    groups can't be compared with the total."""
     out: list[dict] = []
+    if truncated:
+        out.append({"level": "info", "text": f"Only the first {len(rows):,} groups came back, so they aren't "
+                                             "compared with the total. Filter or pick a split with fewer values.",
+                    "tag": "Capped"})
+        total = None
     base = m["base_class"]
     things = plural(class_label(onto, base).lower())
     what = split["label"].lower()

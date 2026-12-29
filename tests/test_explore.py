@@ -186,3 +186,17 @@ def test_glossary_page_opens_on_the_central_concept(onto):
 def test_pages_work_without_live_data(onto, page):
     at = _page(onto, page, runner=False)
     assert not at.exception, at.exception
+
+
+def test_metrics_that_name_other_tables_are_left_out(onto):
+    onto["metrics"].append({"name": "cross", "base_class": "Sale", "sql": "SUM(dim_customer.customer_key)"})
+    onto["metrics"].append({"name": "own", "base_class": "Sale", "sql": "SUM(fact_sales.net_amount)"})
+    names = [m["name"] for m in ex.measures(onto)]
+    assert "cross" not in names and "own" in names
+
+
+def test_capped_results_are_not_compared_with_the_total(onto):
+    m = ex.find_metric(onto, "sum_net_amount")
+    s = ex.find_split(onto, "Sale", "Customer.customerName")
+    out = ex.check(onto, m, s, [("C1", 10.0), ("C2", 5.0)], total=1000.0, truncated=True)
+    assert out[0]["tag"] == "Capped" and all(c["tag"] not in ("Mismatch", "Match") for c in out)

@@ -232,10 +232,13 @@ def _alias(name: str) -> str:
     return re.sub(r"\W+", "_", str(name)).strip("_").lower() or "t"
 
 
-def join_sql(onto: dict, start: str, hops: list[dict], dialect: str | None = "databricks") -> str:
-    """A ready FROM/JOIN clause for a chain of joins, with each table aliased by its name."""
+def join_sql(onto: dict, start: str, hops: list[dict], dialect: str | None = "databricks",
+             aliases: dict | None = None) -> str:
+    """A ready FROM/JOIN clause for a chain of joins, with each table aliased by its name. Pass a dict as aliases
+    to get the alias of each class back."""
     d = None if dialect in (None, "auto") else dialect
-    classes, aliases = onto["classes"], {}
+    classes = onto["classes"]
+    aliases = {} if aliases is None else aliases
 
     def ref(table: str, fqn: str | None) -> str:
         parts = fqn.split(".") if fqn and fqn.count(".") == 2 else [table]

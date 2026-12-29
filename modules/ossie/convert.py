@@ -60,6 +60,7 @@ MODEL_GOVERNANCE_KEYS = ("domains", "pages", "snippets", "trusted_authors", "rev
                          "metric_views",                # views made in the guided builder
                          "glossary", "examples",        # glossary and verified question + SQL pairs
                          "changes",                     # change log
+                         "flags",                       # doubts sent from Quick check / Business glossary
                          # Unity Ontology features (modules/unity)
                          "doc_snippets", "stewards", "curators", "stewardship_enforced", "sources", "ingest_runs",
                          "actions", "benchmarks", "agent_feedback", "agent_audit", "insights_dismissed",

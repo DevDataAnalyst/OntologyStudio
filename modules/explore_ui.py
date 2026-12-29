@@ -1,4 +1,4 @@
-"""Business glossary and Quick check pages (Explore group). The logic lives in modules/explore.py."""
+"""Business glossary and Quick Insights pages (Explore group). The logic lives in modules/explore.py."""
 from __future__ import annotations
 
 import datetime as dt
@@ -142,8 +142,8 @@ def _flag(onto: dict, commit, key: str, subject: str) -> None:
             commit(f"Flagged for review: {subject}")
 
 
-# =========================================================================== Quick check
-def quick_check_page(onto: dict, runner: dict, uc_runner, on_databricks: bool, goto, commit) -> None:
+# =========================================================================== Quick Insights
+def quick_insights_page(onto: dict, runner: dict, uc_runner, on_databricks: bool, goto, commit) -> None:
     _css()
     st.caption("Pick a number and how to split it. Studio draws the chart and checks it against the model, so you "
                "can see at a glance whether the definitions look right.")
@@ -369,9 +369,9 @@ def glossary_page(onto: dict, runner: dict, uc_runner, on_databricks: bool, goto
             else:
                 head, act = st.columns([3, 1.3], vertical_alignment="center")
                 head.markdown(f"#### {ex.metric_label(m, onto)} by {split['label'][:1].lower() + split['label'][1:]}")
-                if act.button("Open in Quick check", icon=":material/query_stats:", key="xb_gl_to_qc"):
+                if act.button("Open in Quick Insights", icon=":material/query_stats:", key="xb_gl_to_qc"):
                     ss["qc_metric"], ss["qc_split"], ss["qc_filter"] = m["name"], split["id"], "(everything)"
-                    goto("quick")
+                    goto("insights")
                 if run is None:
                     st.caption("Connect live data to see the chart.")
                 else:

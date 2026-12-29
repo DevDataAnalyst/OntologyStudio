@@ -4,7 +4,7 @@ Two pages use this module (the Streamlit side is modules/explore_ui.py):
 
   Business glossary : every concept (class) in plain words, what it connects to, the numbers about it and
                       live data-health checks (unique ids, broken links, records nothing refers to, empty fields)
-  Quick check       : pick a number (metric) and how to split it (any field reachable over to-one links), see a
+  Quick Insights    : pick a number (metric) and how to split it (any field reachable over to-one links), see a
                       chart, the definition in plain words and automatic checks of the result (does the split add
                       up to the total, rows with no group, part periods, gaps, negatives, one value dominating)
 
@@ -133,7 +133,7 @@ def measures(onto: dict) -> list[dict]:
 
 
 def other_tables(onto: dict, m: dict) -> set[str]:
-    """Tables other than its own that a metric's SQL names (customer.c_customer_sk). Quick check runs a metric
+    """Tables other than its own that a metric's SQL names (customer.c_customer_sk). Quick Insights runs a metric
     over its base table only, so such model-level metrics are left out."""
     c = onto.get("classes", {}).get(m.get("base_class")) or {}
     own = {str(x).lower() for x in (m.get("base_class"), c.get("source_table"),

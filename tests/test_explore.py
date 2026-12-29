@@ -1,4 +1,4 @@
-"""Business glossary + Quick check: plain names, splits, SQL on real data, result checks and the two pages."""
+"""Business glossary + Quick Insights: plain names, splits, SQL on real data, result checks and the two pages."""
 import datetime as dt
 import pathlib
 import sqlite3
@@ -167,8 +167,8 @@ def _page(onto, page, runner=True):
     return at.run()
 
 
-def test_quick_check_page_draws_a_checked_chart(onto):
-    at = _page(onto, "quick")
+def test_quick_insights_page_draws_a_checked_chart(onto):
+    at = _page(onto, "insights")
     assert not at.exception, at.exception
     text = " ".join(m.value for m in at.markdown)
     assert "Net amount by month of order date" in text
@@ -182,7 +182,7 @@ def test_glossary_page_opens_on_the_central_concept(onto):
     assert "#### Customer" in text and "16 customers have no store visits" in text
 
 
-@pytest.mark.parametrize("page", ["quick", "glossary"])
+@pytest.mark.parametrize("page", ["insights", "glossary"])
 def test_pages_work_without_live_data(onto, page):
     at = _page(onto, page, runner=False)
     assert not at.exception, at.exception

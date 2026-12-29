@@ -152,7 +152,7 @@ VIEWS = {
     "form": ("Build", "YAML form editor", ":material/dynamic_form:", False),
     "rules": ("Build", "Rule Engine", ":material/rule:", False),
     "glossary": ("Explore", "Business glossary", ":material/import_contacts:", True),
-    "quick": ("Explore", "Quick check", ":material/query_stats:", True),
+    "insights": ("Explore", "Quick Insights", ":material/query_stats:", True),
     "network": ("Explore", "Network", ":material/hub:", True),
     "lineage": ("Explore", "Lineage", ":material/account_tree:", True),
     "tables": ("Explore", "Tables", ":material/table_chart:", True),
@@ -1345,8 +1345,8 @@ if view == "tables":
 # =========================================================================== #
 if view == "glossary":
     explore_ui.glossary_page(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, goto, commit)
-if view == "quick":
-    explore_ui.quick_check_page(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, goto, commit)
+if view == "insights":
+    explore_ui.quick_insights_page(onto, ss.get("runner", {}), uc_runner, ON_DATABRICKS, goto, commit)
 if view == "lineage":
     lineage_tab(onto, uc_runner, ON_DATABRICKS)
 if view == "domains":

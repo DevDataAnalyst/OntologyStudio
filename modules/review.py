@@ -210,7 +210,7 @@ def build_queue(onto: dict, traces: list[dict] | None = None, min_authority: flo
             "action": "held", "held": h["id"], "kind": h["kind"], "item": it,
             "domains": it.get("domains") or []})
 
-    # 8. doubts a user flagged on the Quick check or Business glossary pages
+    # 8. doubts a user flagged on the Quick Insights or Business glossary pages
     for f in onto.get("flags") or []:
         items.append({
             "id": f"flag:{f.get('id')}", "type": "flagged", "priority": 0.8,

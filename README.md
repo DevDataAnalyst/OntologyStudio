@@ -1099,6 +1099,7 @@ python -m pytest tests -q
 | `ADD CONSTRAINT` fails | The constraint already exists, or the primary key columns are nullable. The other steps still run. |
 | *Versioning is off* on a page | `ONTOLOGY_STORE` is empty, or the volume doesn't exist. Create it (see [Versioned store](#versioned-store-ontology_store)) and redeploy. |
 | The app shows old screens after a deploy | Reload the tab with Ctrl+F5. |
+| `Failed to fetch dynamically imported module: …/ArrowVegaLiteChart….js` where a chart should be | The tab was opened before a deploy that changed the Streamlit version, so it asks for a file that is gone. Reload with Ctrl+F5 (save your model first: a reload closes it). `requirements.txt` pins Streamlit so that a normal redeploy keeps the same files. |
 | The app is *Stopped* on Free Edition | Free Edition stops apps 24 hours after a start or deploy. Start it again. |
 | `SQL_WAREHOUSE_ID` looks like a placeholder after a redeploy | Keep `valueFrom: sql-warehouse` in `app.yaml` and add the warehouse as the `sql-warehouse` app resource. |
 | Git deploy fails with *No command to run* or *Sparse checkout pattern* | Leave **Source code path** empty. |

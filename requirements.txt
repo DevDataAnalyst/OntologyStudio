@@ -1,4 +1,6 @@
-streamlit>=1.56.0
+# Exact pin: chart files have version-specific names, so a new Streamlit version breaks charts in tabs left open.
+# To upgrade, change it here, run the tests and tell users to reload the app.
+streamlit==1.69.0
 databricks-sdk>=0.30.0
 databricks-sql-connector>=3.4.0
 pandas>=2.2.0

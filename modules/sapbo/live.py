@@ -131,7 +131,11 @@ def xml_tree(text: str):
                 return t
             d["$"] = t
         return d
-    root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    # some BI 4.x releases answer CMS queries with raw '&' in href links, which isn't valid XML
+    text = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", text)
+    root = ET.fromstring(text.encode("utf-8"))
     return {root.tag.split("}")[-1]: conv(root)}
 
 
@@ -281,13 +285,19 @@ class Client:
     def cms_query(self, query: str) -> list[dict]:
         """``POST /v1/cmsquery``. SAP documents an XML body (``<attrs><attr name="query">``) answered with an Atom
         feed; JSON is tried first because 4.2 SP5+ also accepts it."""
-        try:
-            res = self.call("POST", "/v1/cmsquery", body={"query": query})
-            rows = _inner(res or {}, "entries")
-            if rows and isinstance(rows[0], dict) and "$" not in res:
-                return rows
-        except BOError:
-            pass
+        mode = getattr(self, "_cms_mode", None)       # None until known, then "json" or "xml"
+        if mode != "xml":
+            try:
+                res = self.call("POST", "/v1/cmsquery", body={"query": query})
+                if isinstance(res, dict) and "entries" in res and "$" not in res:
+                    self._cms_mode = "json"           # an empty answer is a valid answer
+                    return [r for r in _inner(res, "entries") if isinstance(r, dict)]
+                if mode == "json":
+                    return cms_entries(res)
+            except BOError:
+                if mode == "json":
+                    raise
+            self._cms_mode = "xml"                    # JSON refused: XML from now on, one call per batch
         q = query.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         res = self.call("POST", "/v1/cmsquery", accept="application/xml",
                         xml=f'<attrs xmlns="http://www.sap.com/rws/bip"><attr name="query" type="string">{q}</attr>'
@@ -704,8 +714,10 @@ def pick_universe(rows: list[dict], wanted: str) -> dict:
 def extract(c: Client, universe: dict, include_reports: bool = True, max_reports: int = 25,
             report_filter: str = "", sdk: dict | None = None, dialect: str = "", qualifier: str = "",
             target_schema: str | None = None, mapping_overrides: dict | None = None,
-            progress: Callable[[str], None] | None = None) -> dict:
-    """Pull one universe (and the Webi documents on it) from a logged-on client -> extract bundle."""
+            progress: Callable[[str], None] | None = None, documents: list[dict] | None = None) -> dict:
+    """Pull one universe (and the Webi documents on it) from a logged-on client -> extract bundle.
+    ``documents``: the Webi documents to read (e.g. those the CMS says use this universe, from the repository
+    scan) instead of listing and probing every document on the server."""
     say = progress or (lambda _m: None)
     say(f"Reading the Business Layer of {universe.get('name')}")
     raw = c.universe(universe["id"])
@@ -728,8 +740,9 @@ def extract(c: Client, universe: dict, include_reports: bool = True, max_reports
             u["connection"]["qualifier"] = qualifier
     reports, scanned = [], 0
     if include_reports:
-        say("Listing Web Intelligence documents")
-        docs = c.documents()
+        if documents is None:
+            say("Listing Web Intelligence documents")
+        docs = c.documents() if documents is None else documents
         rf = (report_filter or "").lower()
         ids = {str(universe["id"]), str(universe.get("cuid") or "")} - {""}
         for d in docs:

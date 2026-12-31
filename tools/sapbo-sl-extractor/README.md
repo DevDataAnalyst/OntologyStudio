@@ -36,7 +36,33 @@ Scheduler to keep it fresh. In the app, put `/Volumes/main/sapbo/extracts` in *S
 The original Starschema tool's JSON output (folder tree with object names and ids) is also accepted, but it has no
 SQL or Data Foundation, so it adds little to the REST extract.
 
+## Security rights and Crystal Reports (RepoExtractor)
+
+The REST API doesn't return access rights or Crystal Reports definitions. The same build includes
+`RepoExtractor`, which reads the CMS in batches (`SELECT TOP n … WHERE SI_ID > last`):
+
+```bat
+extract.bat --security C:\sapbo-extracts   :: security.csv: object x principal x role/right (BI Platform Java SDK)
+extract.bat --crystal  C:\sapbo-extracts   :: crystal.json: tables, links, formulas, parameters, SQL commands (RAS SDK)
+```
+
+`--crystal` needs the BI platform's Java libraries (`%BO_HOME%\java\lib`, already on the classpath in
+`extract.bat`) and a user who can view the reports.
+
+## .unv universes (unv_extract.ps1)
+
+The Semantic Layer SDK only opens `.unx`. For legacy `.unv` universes, `unv_extract.ps1` uses Universe Designer's
+COM automation (installed with the client tools) and writes the same `universe.json`:
+
+```powershell
+$env:BO_PASSWORD = '********'
+.\unv_extract.ps1 -Cms bo-cms:6400 -User svc_ossie -Folder "Finance" -Universe "Legacy Sales" -Out C:\sapbo-extracts
+.\unv_extract.ps1 -Cms bo-cms:6400 -User svc_ossie -List runs\repo\staging\bo_universes.csv -Out C:\sapbo-extracts
+```
+
+Add any of these files to the repository scan ([docs/sapbo/complete-metadata.md](../../docs/sapbo/complete-metadata.md)).
+
 ## Status
 
-Compiled against stand-in SDK interfaces only. Not yet run against a real BO 4.x CMS: check the first output
+Compiled against stand-in SDK interfaces only (`RepoExtractor` too; `unv_extract.ps1` hasn't run against Designer). Not yet run against a real BO 4.x CMS: check the first output
 (`manifest.json` lists any SDK call that failed under `notes`).

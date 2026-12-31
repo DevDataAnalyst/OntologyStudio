@@ -1,5 +1,9 @@
 # Live extraction from a BO server (no zip upload)
 
+This pulls **one universe** and its Web Intelligence documents. For **complete metadata across the whole
+repository** (folders, every universe and document, connections, users, groups, schedules, security, Audit usage,
+`.unv` and Crystal Reports internals, with a completeness report), see [complete-metadata.md](complete-metadata.md).
+
 On the **New model** page: **Non-Databricks → SAP BusinessObjects → BO server (live, no upload)**.
 
 1. Enter the BO RESTful web services URL (e.g. `https://bo.example.com:6405/biprws`), user, password and

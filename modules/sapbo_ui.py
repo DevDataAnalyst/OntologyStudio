@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from modules import rule_engine_ui, sapbo_analyze_ui
+from modules import rule_engine_ui, sapbo_analyze_ui, sapbo_repo_ui
 from modules.sapbo import bundle as bnd
 from modules.sapbo import consume, enrich, live, pdf_import, pipeline, recon, to_mv, to_ossie
 from modules.sapbo import provenance as pv
@@ -120,9 +120,14 @@ def loaded_sources() -> list[dict]:
 
 
 def _sources() -> list[dict]:
-    """What 🔎 Analyze Metadata shows: the upload of the extract-bundle option picked in the sidebar."""
+    """What 🔎 Analyze Metadata shows: the upload of the extract-bundle option picked in the sidebar (for the BO
+    server option, the one-universe extract plus every universe of a 📚 repository scan)."""
     ss = st.session_state
-    return (ss.get(AN_SOURCES) or {}).get(ss.get("sapbo_mode"), [])
+    out = list((ss.get(AN_SOURCES) or {}).get(ss.get("sapbo_mode"), []))
+    if ss.get("sapbo_mode") == LIVE_MODE:
+        names = {s["name"] for s in out}
+        out += [s for s in (ss.get(AN_SOURCES) or {}).get(sapbo_repo_ui.SOURCES_KEY, []) if s["name"] not in names]
+    return out
 
 
 DOCS_MODE = "Universe documents (PDF: UDT / IDT)"
@@ -255,11 +260,32 @@ def _live_sidebar(mode: str, on_databricks: bool) -> dict:
         except Exception as e:  # noqa: BLE001
             ss.pop("sapbo_live_unis", None)
             st.error(f"Couldn't connect: {e}")
+    sapbo_repo_ui.sidebar_panel(url, user, pwd, auth, verify, on_databricks, read_sdk=_read_sdk, env=_env)
+    repo_srcs = sapbo_repo_ui.sources()
+    _set_sources(sapbo_repo_ui.SOURCES_KEY, repo_srcs)
+    if repo_srcs:
+        pick_r = st.selectbox("Convert a universe from the scan", [x["name"] for x in repo_srcs],
+                              key="sapbo_repo_convert")
+        cat_r, sch_r = ss.get("sapbo_catalog") or "cnfinance", ss.get("sapbo_schema") or "semantic"
+        st.caption(f"Converts into {cat_r}.{sch_r} (change the target catalog and schema below).")
+        if st.button("Run SAP BO pipeline on it", use_container_width=True, key="sapbo_repo_run"):
+            try:
+                ss[KEY] = pipeline.run(next(x["bundle"] for x in repo_srcs if x["name"] == pick_r), cat_r, sch_r,
+                                       True)
+                ss["sapbo_view"] = True
+                ss.pop("sapbo_recon", None)
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Pipeline failed: {e}")
     unis = ss.get("sapbo_live_unis") or []
     if not unis:
         _set_sources(mode, [])
         st.caption("Needs BI 4.2 SP5+ or 4.3 (RESTful web services on, usually port 6405 or 8080). See "
                    "docs/sapbo/live-extraction.md.")
+        if repo_srcs:
+            _targets()
+        if ss.get(KEY) is not None:
+            ss.setdefault("sapbo_view", True)
+            st.toggle("Show the SAP BO workspace", key="sapbo_view")
         return {"mode": mode}
     labels = {f"{u['name']} ({u['type']}, id {u['id']})": u for u in unis}
     pick = labels[st.selectbox("Universe", list(labels), key="sapbo_live_pick")]
@@ -398,14 +424,20 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_ru
     res = ss.get(KEY)
     st.title("SAP BusinessObjects → Ossie → Metric views")
     sources = _sources()
-    if res is None and sources:
+    has_repo = ss.get("sapbo_mode") == LIVE_MODE and sapbo_repo_ui.inventory() is not None
+    if res is None and (sources or has_repo):
         st.caption("Your BO metadata is loaded. Explore its metadata below, then **Run SAP BO pipeline** above "
                    "for the conversion steps (Extract · Normalize · Enrich · Ossie · Metric views · Power BI · "
                    "Reconcile).")
-        tab, tab_rules = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine"])
-        with tab:
+        names = (["📚 Repository"] if has_repo else []) + ["🔎 Analyze Metadata", "⚙️ Rule Engine"]
+        tabs = st.tabs(names)
+        if has_repo:
+            with tabs[0]:
+                sapbo_repo_ui.repo_tab(run_sql)
+            tabs = tabs[1:]
+        with tabs[0]:
             sapbo_analyze_ui.analyze_tab(sources)
-        with tab_rules:
+        with tabs[1]:
             rule_engine_ui.rule_engine_tab(None, sources, open_rules_model)
         st.stop()
     if res is None:
@@ -432,7 +464,11 @@ def workspace(open_in_studio, run_sql=None, on_databricks: bool = False, open_ru
     m[4].metric("Ossie", "valid" if res["ossie_validation"]["ok"] else "errors")
     m[5].metric("Metric views", len(mvr["views"]))
     tabs = st.tabs(["🔎 Analyze Metadata", "⚙️ Rule Engine", "1 · Extract", "2 · Normalize", "3 · Enrich",
-                    "4 · Ossie", "5 · Metric views", "6 · Power BI", "7 · Reconcile"])
+                    "4 · Ossie", "5 · Metric views", "6 · Power BI", "7 · Reconcile"]
+                   + (["📚 Repository"] if has_repo else []))
+    if has_repo:
+        with tabs[-1]:
+            sapbo_repo_ui.repo_tab(run_sql)
     with tabs[0]:
         sapbo_analyze_ui.analyze_tab(sources)
     with tabs[1]:

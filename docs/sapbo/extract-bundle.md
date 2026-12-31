@@ -6,6 +6,9 @@ BO server, with no zip to upload: see [live-extraction.md](live-extraction.md). 
 [`samples/sapbo/cnr_finance`](../../samples/sapbo/cnr_finance) shows every file (regenerate it with
 `python -m modules.sapbo fixture samples/sapbo/cnr_finance`).
 
+The whole repository (every universe, document, connection, user, schedule, plus security and Audit usage) is
+covered by the repository scan: see [complete-metadata.md](complete-metadata.md).
+
 No extractor? Universe PDFs from Designer (UDT) or IDT can be turned into the same bundle (without reports): see
 [universe-documents.md](universe-documents.md).
 

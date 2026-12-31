@@ -682,6 +682,8 @@ pipeline**.
 
 Choose **BO server (live, no upload)**, enter the RESTful web services URL and a BO login, pick a universe and click **Extract from BO**. The app builds the same bundle in memory, with the Web Intelligence documents built on the universe if you want them. It needs BI 4.2 SP5 or later, and the app must be able to reach the server. REST alone does not return everything: the Data Foundation and object SQL come from the optional Java extractor in [`tools/sapbo-sl-extractor`](tools/sapbo-sl-extractor). Details and the CLI (`python -m modules.sapbo live`): [docs/sapbo/live-extraction.md](docs/sapbo/live-extraction.md).
 
+For **complete metadata** across the whole repository, open **📚 Complete repository scan** under the same option. It reads folders, every universe (`.unv` and `.unx`), connections, documents, users, groups and schedules from the CMS in resumable batches, then extracts each universe with its Web Intelligence documents. Security rights, Audit DB usage and `.unv`/Crystal Reports definitions are added from the extractor tools. The **📚 Repository** tab lists every layer as captured, partial or missing, says how to complete each one, and exports staging tables keyed by BO ids. CLI: `python -m modules.sapbo repo`. See [docs/sapbo/complete-metadata.md](docs/sapbo/complete-metadata.md).
+
 ### Universe documents (UDT / IDT PDFs)
 
 When nobody can run an extractor against the BO server, pick **Universe documents (PDF: UDT / IDT)** on the New model page
@@ -1084,7 +1086,7 @@ python -m pytest tests -q
 | `tests/test_grounding_exports.py` | The evidence check, the AI answer cache, the loss report, graph exports, Describe in English |
 | `tests/test_genie_link.py` | The Genie pop-up |
 | `tests/test_rules.py` | The rule engine |
-| `tests/test_sapbo*.py` (4 files) | The SAP BO pipeline, Analyze Metadata, universe documents, live extraction |
+| `tests/test_sapbo*.py` (5 files) | The SAP BO pipeline, Analyze Metadata, universe documents, live extraction, the repository scan |
 | `tests/test_unity.py` | OntoRank, Ontology Manager, agent tools, interchange formats, drift, page sync |
 
 ## Troubleshooting

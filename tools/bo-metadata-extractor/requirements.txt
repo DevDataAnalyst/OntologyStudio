@@ -1,0 +1,2 @@
+# Only needed to read universe PDFs; everything else is the Python standard library.
+pypdf>=4.0

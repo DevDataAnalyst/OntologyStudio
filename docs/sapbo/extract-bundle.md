@@ -62,3 +62,10 @@ by hand (or from the migration's table-mapping sheet); it's the only input that 
    **reconciliation** SQL that compares each BO statement with the same question asked of the metric view.
 
 The same flow runs from the command line: `python -m modules.sapbo run [bundle] -o runs/cnr`.
+
+## Standalone metadata JSON (no app)
+
+[`tools/bo-metadata-extractor`](../../tools/bo-metadata-extractor) reads a folder holding bundle zips, repository
+scan zips and universe PDFs and writes one `bo_metadata.json` with every universe, join, object, rule, report and
+lineage edge, each meaning once, plus a completeness matrix. It runs offline (`bo-extract.exe` or
+`python bo_extract.py`).

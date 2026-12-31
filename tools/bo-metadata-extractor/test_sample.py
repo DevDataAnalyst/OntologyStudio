@@ -60,3 +60,17 @@ def test_rules_joins_missing_layers_native(tmp_path):
     assert [n["extension"] for n in d["inputs"]["native_sap_files"]] == [".unv"]
     p = d["prompts"][0]
     assert p["multi"] is True and p["bound_object"] == "object:mini_sales/customer/region"
+
+
+def test_same_report_in_two_inputs_is_merged(tmp_path):
+    import zipfile
+    make_sample.main(str(tmp_path))
+    r2 = json.loads(json.dumps(make_sample.REPORTS[1]))
+    r2["variables"].append({"id": "V7", "name": "Extra", "qualification": "Measure", "formula": "=[Revenue]*2"})
+    r2["dataProviders"][0]["queryPlan"]["statements"] = ["SELECT 1 FROM ORDERS"]
+    with zipfile.ZipFile(tmp_path / "later_copy.zip", "w") as z:
+        z.writestr("reports/R2.json", json.dumps(r2))
+    d = bo_extract.run(str(tmp_path), quiet=True)
+    rep = next(r for r in d["reports"] if r["bo_id"] == "R2")
+    assert len(rep["sources"]) == 2 and "calc:extra" in rep["variables"]
+    assert any(f["code"] == "source_disagreement" and "R2" in f["message"] for f in d["findings"])

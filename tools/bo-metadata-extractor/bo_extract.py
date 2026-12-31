@@ -980,8 +980,62 @@ def add_report(m: Model, r: dict, src: str, U: dict | None) -> None:
         R = m.reports[key] = {"id": f"report:{slug(r.get('cuid') or r.get('id') or r.get('name'), True)}",
                               "bo_id": r.get("id"), "cuid": r.get("cuid"), "name": r.get("name"),
                               "type": r.get("type") or "Webi", "folder": r.get("folder"), "usage": r.get("usage"),
-                              "_raw": r, "_universe": U["id"] if U else None, "sources": []}
+                              "_raw": json.loads(json.dumps(r)), "_universe": U["id"] if U else None,
+                              "sources": []}
+    else:
+        merge_report(m, R, r, src)
     add_source(R, src)
+
+
+def merge_report(m: Model, R: dict, r: dict, src: str) -> None:
+    """The same report from another input: add what the first copy lacks, record what differs."""
+    raw = R["_raw"]
+    for k in ("folder", "usage", "name", "type"):
+        if r.get(k) not in (None, "", {}, []):
+            if R.get(k) in (None, "", {}, []):
+                R[k] = r[k]
+            elif k != "usage" and str(R[k]).strip().lower() != str(r[k]).strip().lower():
+                merge_value(m, R, k, r[k], src, R["id"], f"Report {R['name']}")
+    def merge_list(key, ident, label, compare):
+        have = raw.setdefault(key, [])
+        index = {str(x.get(ident) or x.get("name")): x for x in have if isinstance(x, dict)}
+        for x in r.get(key) or []:
+            if not isinstance(x, dict):
+                continue
+            k = str(x.get(ident) or x.get("name"))
+            cur = index.get(k)
+            if cur is None:
+                have.append(json.loads(json.dumps(x)))
+                index[k] = have[-1]
+                continue
+            for f in compare:
+                a, b = cur.get(f), x.get(f)
+                if b in (None, "", [], {}):
+                    continue
+                if a in (None, "", [], {}):
+                    cur[f] = b
+                elif json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True):
+                    alt = R.setdefault("alternatives", {}).setdefault(f"{key}/{k}/{f}", [])
+                    if not any(y["value"] == b for y in alt):
+                        alt.append({"value": b, "source": src})
+                        m.find("warning", "source_disagreement", f"Report {R['name']}: {label} {k} '{f}' differs "
+                               "between sources. The first is kept; the other is under alternatives.", [R["id"]])
+    merge_list("dataProviders", "id", "data provider", ("name", "dataSourceId", "querySpecification", "queryPlan",
+                                                         "customSql", "promptValues"))
+    merge_list("variables", "id", "variable", ("name", "qualification", "formula"))
+    tabs = raw.setdefault("reports", [])
+    tindex = {str(t.get("id") or t.get("name")): t for t in tabs if isinstance(t, dict)}
+    for t in r.get("reports") or []:
+        k = str(t.get("id") or t.get("name"))
+        if k not in tindex:
+            tabs.append(json.loads(json.dumps(t)))
+            continue
+        bl = tindex[k].setdefault("blocks", [])
+        bids = {str(b.get("id")) for b in bl}
+        bl += [json.loads(json.dumps(b)) for b in t.get("blocks") or [] if str(b.get("id")) not in bids]
+    for k in ("constructs_intended",):
+        if r.get(k):
+            raw[k] = uniq((raw.get(k) or []) + list(r[k]))
 
 
 # =============================================================================================== resolve + dedupe

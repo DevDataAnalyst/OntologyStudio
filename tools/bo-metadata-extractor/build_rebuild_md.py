@@ -214,7 +214,7 @@ python bo_extract.py sample_folder
 python -m pytest -q test_sample.py
 ```
 
-Expected: `pytest` reports **4 passed**, and the run on `sample_folder` prints 2 universes, 1 connection,
+Expected: `pytest` reports **5 passed**, and the run on `sample_folder` prints 2 universes, 1 connection,
 6 tables, 15 columns, 4 joins, 2 contexts, 12 business objects, 11 concepts, 1 prompt, 1 list of values,
 1 hierarchy, 11 rules, 2 reports, 2 calculations, 1 native SAP file, findings 1 error / 3 warning / 3 info, and
 "NOT complete" with the Marketing Data Foundation missing and Legacy.unv inventoried only.

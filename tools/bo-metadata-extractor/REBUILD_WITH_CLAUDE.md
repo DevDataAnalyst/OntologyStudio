@@ -194,10 +194,10 @@ Write these files into one folder `bo-metadata-extractor/`. SHA-256 of each file
 | File | Lines | SHA-256 |
 |---|---|---|
 | `requirements.txt` | 2 | `ea212fade7cf9e491623cc80b769dffac328b1b97ff29d17a451935413286d12` |
-| `bo_extract.py` | 1794 | `480975a737813641fbf38df306d6e405be3d9f39d8a456087dac8c8c0f204532` |
+| `bo_extract.py` | 1848 | `d7e074680aa3b4b1b123f0b0fef5ae0a21c2f6e81c8c5a3645a0e35b45394958` |
 | `bo_pdf.py` | 1172 | `fc77c911a9f525c41e85b1fbfb3d72de552bdcc9a6106389d5ff490ee11039f8` |
 | `make_sample.py` | 188 | `4d2e132ee420fc7fa170ee4a28851c75f98ac9f8aff1b8f5f75333cb808497ba` |
-| `test_sample.py` | 62 | `ed9669c0a695b4d3b20fc798fac22c5a47762b439c58613afa40ea0ce29015d2` |
+| `test_sample.py` | 76 | `6f21ac97aa406f8270e94984a10cfa96f508571b6ad8bc84fbef085d36b3cd56` |
 | `build_exe.bat` | 17 | `7b93eeaf8024b11251b39426588ae32fc003958c6be89aaf01e24fd2a960195c` |
 | `build_exe.sh` | 9 | `de08d4451e77b1dbefbc8aac2aa2d4eacb907431a8daa157506c6b1f571138c7` |
 | `README.md` | 97 | `971c2517dba339ca68326635fb64aa69857e3d3e047f397dc3ab4650be1d3fa9` |
@@ -1194,8 +1194,62 @@ def add_report(m: Model, r: dict, src: str, U: dict | None) -> None:
         R = m.reports[key] = {"id": f"report:{slug(r.get('cuid') or r.get('id') or r.get('name'), True)}",
                               "bo_id": r.get("id"), "cuid": r.get("cuid"), "name": r.get("name"),
                               "type": r.get("type") or "Webi", "folder": r.get("folder"), "usage": r.get("usage"),
-                              "_raw": r, "_universe": U["id"] if U else None, "sources": []}
+                              "_raw": json.loads(json.dumps(r)), "_universe": U["id"] if U else None,
+                              "sources": []}
+    else:
+        merge_report(m, R, r, src)
     add_source(R, src)
+
+
+def merge_report(m: Model, R: dict, r: dict, src: str) -> None:
+    """The same report from another input: add what the first copy lacks, record what differs."""
+    raw = R["_raw"]
+    for k in ("folder", "usage", "name", "type"):
+        if r.get(k) not in (None, "", {}, []):
+            if R.get(k) in (None, "", {}, []):
+                R[k] = r[k]
+            elif k != "usage" and str(R[k]).strip().lower() != str(r[k]).strip().lower():
+                merge_value(m, R, k, r[k], src, R["id"], f"Report {R['name']}")
+    def merge_list(key, ident, label, compare):
+        have = raw.setdefault(key, [])
+        index = {str(x.get(ident) or x.get("name")): x for x in have if isinstance(x, dict)}
+        for x in r.get(key) or []:
+            if not isinstance(x, dict):
+                continue
+            k = str(x.get(ident) or x.get("name"))
+            cur = index.get(k)
+            if cur is None:
+                have.append(json.loads(json.dumps(x)))
+                index[k] = have[-1]
+                continue
+            for f in compare:
+                a, b = cur.get(f), x.get(f)
+                if b in (None, "", [], {}):
+                    continue
+                if a in (None, "", [], {}):
+                    cur[f] = b
+                elif json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True):
+                    alt = R.setdefault("alternatives", {}).setdefault(f"{key}/{k}/{f}", [])
+                    if not any(y["value"] == b for y in alt):
+                        alt.append({"value": b, "source": src})
+                        m.find("warning", "source_disagreement", f"Report {R['name']}: {label} {k} '{f}' differs "
+                               "between sources. The first is kept; the other is under alternatives.", [R["id"]])
+    merge_list("dataProviders", "id", "data provider", ("name", "dataSourceId", "querySpecification", "queryPlan",
+                                                         "customSql", "promptValues"))
+    merge_list("variables", "id", "variable", ("name", "qualification", "formula"))
+    tabs = raw.setdefault("reports", [])
+    tindex = {str(t.get("id") or t.get("name")): t for t in tabs if isinstance(t, dict)}
+    for t in r.get("reports") or []:
+        k = str(t.get("id") or t.get("name"))
+        if k not in tindex:
+            tabs.append(json.loads(json.dumps(t)))
+            continue
+        bl = tindex[k].setdefault("blocks", [])
+        bids = {str(b.get("id")) for b in bl}
+        bl += [json.loads(json.dumps(b)) for b in t.get("blocks") or [] if str(b.get("id")) not in bids]
+    for k in ("constructs_intended",):
+        if r.get(k):
+            raw[k] = uniq((raw.get(k) or []) + list(r[k]))
 
 
 # =============================================================================================== resolve + dedupe
@@ -3443,6 +3497,20 @@ def test_rules_joins_missing_layers_native(tmp_path):
     assert [n["extension"] for n in d["inputs"]["native_sap_files"]] == [".unv"]
     p = d["prompts"][0]
     assert p["multi"] is True and p["bound_object"] == "object:mini_sales/customer/region"
+
+
+def test_same_report_in_two_inputs_is_merged(tmp_path):
+    import zipfile
+    make_sample.main(str(tmp_path))
+    r2 = json.loads(json.dumps(make_sample.REPORTS[1]))
+    r2["variables"].append({"id": "V7", "name": "Extra", "qualification": "Measure", "formula": "=[Revenue]*2"})
+    r2["dataProviders"][0]["queryPlan"]["statements"] = ["SELECT 1 FROM ORDERS"]
+    with zipfile.ZipFile(tmp_path / "later_copy.zip", "w") as z:
+        z.writestr("reports/R2.json", json.dumps(r2))
+    d = bo_extract.run(str(tmp_path), quiet=True)
+    rep = next(r for r in d["reports"] if r["bo_id"] == "R2")
+    assert len(rep["sources"]) == 2 and "calc:extra" in rep["variables"]
+    assert any(f["code"] == "source_disagreement" and "R2" in f["message"] for f in d["findings"])
 ````
 
 ### 5.6 `build_exe.bat`
@@ -3592,7 +3660,7 @@ python bo_extract.py sample_folder
 python -m pytest -q test_sample.py
 ```
 
-Expected: `pytest` reports **4 passed**, and the run on `sample_folder` prints 2 universes, 1 connection,
+Expected: `pytest` reports **5 passed**, and the run on `sample_folder` prints 2 universes, 1 connection,
 6 tables, 15 columns, 4 joins, 2 contexts, 12 business objects, 11 concepts, 1 prompt, 1 list of values,
 1 hierarchy, 11 rules, 2 reports, 2 calculations, 1 native SAP file, findings 1 error / 3 warning / 3 info, and
 "NOT complete" with the Marketing Data Foundation missing and Legacy.unv inventoried only.

@@ -32,6 +32,8 @@ def test_locate_exact_fuzzy_and_missing():
     fuzzy = grounding.locate("customer is any person or company who has bought from us at least once", text)
     assert fuzzy and fuzzy["match"] == "fuzzy"
     assert grounding.locate("A customer is anyone who visits the website", text) is None
+    assert grounding.locate("customer", text) is None                       # one word proves nothing
+    assert grounding.locate("any person or company that has bought from", "anyperson or company") is None
     assert grounding.find("Net revenue is the sum of net amount over all sales lines", DOCS)["file"] == "glossary.md"
 
 
@@ -87,6 +89,19 @@ def test_enrich_keeps_only_what_the_documents_prove(monkeypatch, tmp_path):
     review.dismiss(onto, f"held:{held[('class', 'Product')]['id']}")
     assert [h["target"] for h in onto["held"]] == ["not_a_metric"]
     assert grounding.summary(onto)["proven"] == 2
+
+
+def test_evidence_kept_when_only_synonyms_change_and_counts_add_up(monkeypatch):
+    onto = retail()
+    onto["classes"]["Customer"]["description"] = "Written by a person."
+    quote = "A customer is any person or company that has bought from us at least once."
+    replies = [{"classes": {"Customer": {"synonyms": ["buyer"], "provenance": "docs/glossary.md", "evidence": quote}}},
+               {"metrics": [{"name": "m", "base_class": "Sale", "sql": "SUM(quantity)", "provenance": "llm"}]}]
+    replies.insert(1, {**replies[0], **replies[1]})                         # the same metric proposed twice
+    monkeypatch.setattr(llm_enrich, "chat", lambda system, user, **k: json.dumps(replies.pop(0)))
+    llm_enrich.enrich(onto, DOCS, batch_size=2)                              # 6 classes -> 3 batches
+    assert onto["classes"]["Customer"]["evidence"]["file"] == "glossary.md"
+    assert onto["ontology"]["last_enrichment"] == {"merged": 1, "proven": 1, "held": 1}
 
 
 def test_proposals_that_change_nothing_are_not_held():

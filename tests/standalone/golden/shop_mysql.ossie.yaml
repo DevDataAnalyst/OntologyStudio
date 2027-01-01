@@ -1,0 +1,487 @@
+version: 0.3.0.dev0
+name: MyOntology
+datasets:
+- name: Customer
+  source: customers
+  primary_key:
+  - customerId
+  description: People who buy from the shop
+  fields:
+  - name: customerId
+    expression:
+      sql: customer_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INT
+        required: true
+        unique: true
+        provenance: schema
+        pii: identifier
+  - name: firstName
+    expression:
+      sql: first_name
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(50)
+        required: true
+        provenance: schema
+        pii: person_name
+  - name: email
+    expression:
+      sql: email
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(120)
+        required: true
+        unique: true
+        provenance: schema
+        pii: email_address
+  - name: tier
+    expression:
+      sql: tier
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        allowed_values:
+        - gold
+        - silver
+        sql_type: ENUM('gold', 'silver')
+        required: false
+        provenance: schema
+  - name: createdAt
+    expression:
+      sql: created_at
+    datatype: DateTime
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: time
+        sql_type: DATETIME
+        required: true
+        provenance: schema
+  - name: referred_by
+    expression:
+      sql: referred_by
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: dimension
+      provenance: schema+comment
+      column_profile:
+        customer_id:
+          sql_type: INT
+          nullable: false
+          primary_key: true
+        first_name:
+          sql_type: VARCHAR(50)
+          nullable: false
+        email:
+          sql_type: VARCHAR(120)
+          nullable: false
+        tier:
+          sql_type: ENUM('gold', 'silver')
+          nullable: true
+        referred_by:
+          sql_type: INT
+          nullable: true
+          foreign_key: customers.customer_id
+        created_at:
+          sql_type: DATETIME
+          nullable: false
+- name: Product
+  source: products
+  primary_key:
+  - productId
+  fields:
+  - name: productId
+    expression:
+      sql: product_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INT
+        required: true
+        unique: true
+        provenance: schema
+  - name: sku
+    expression:
+      sql: sku
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(30)
+        required: true
+        unique: true
+        provenance: schema
+  - name: name
+    expression:
+      sql: name
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(200)
+        required: true
+        provenance: schema
+  - name: price
+    expression:
+      sql: price
+    datatype: Decimal
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: measure
+        aggregation: AVG
+        sql_type: DECIMAL(10, 2)
+        required: true
+        provenance: schema
+  - name: isActive
+    expression:
+      sql: is_active
+    datatype: Boolean
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: TINYINT(1)
+        required: true
+        provenance: schema
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: dimension
+      provenance: schema
+      column_profile:
+        product_id:
+          sql_type: INT
+          nullable: false
+          primary_key: true
+        sku:
+          sql_type: VARCHAR(30)
+          nullable: false
+        name:
+          sql_type: VARCHAR(200)
+          nullable: false
+        price:
+          sql_type: DECIMAL(10, 2)
+          nullable: false
+        is_active:
+          sql_type: TINYINT(1)
+          nullable: false
+- name: Category
+  source: categories
+  primary_key:
+  - categoryId
+  fields:
+  - name: categoryId
+    expression:
+      sql: category_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INT
+        required: true
+        unique: true
+        provenance: schema
+  - name: title
+    expression:
+      sql: title
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(80)
+        required: true
+        provenance: schema
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: entity
+      provenance: schema
+      column_profile:
+        category_id:
+          sql_type: INT
+          nullable: false
+          primary_key: true
+        title:
+          sql_type: VARCHAR(80)
+          nullable: false
+- name: Order
+  source: orders
+  primary_key:
+  - orderId
+  fields:
+  - name: orderId
+    expression:
+      sql: order_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: BIGINT
+        required: true
+        unique: true
+        provenance: schema
+  - name: orderDate
+    expression:
+      sql: order_date
+    datatype: Date
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: time
+        sql_type: DATE
+        required: true
+        provenance: schema
+  - name: status
+    expression:
+      sql: status
+    datatype: String
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: dimension
+        sql_type: VARCHAR(20)
+        required: true
+        provenance: schema
+  - name: customer_id
+    expression:
+      sql: customer_id
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: dimension
+      provenance: schema
+      column_profile:
+        order_id:
+          sql_type: BIGINT
+          nullable: false
+          primary_key: true
+        customer_id:
+          sql_type: INT
+          nullable: false
+          foreign_key: customers.customer_id
+        order_date:
+          sql_type: DATE
+          nullable: false
+        status:
+          sql_type: VARCHAR(20)
+          nullable: false
+- name: OrderItem
+  source: order_items
+  primary_key:
+  - orderId
+  - lineNo
+  fields:
+  - name: orderId
+    expression:
+      sql: order_id
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: BIGINT
+        required: true
+        provenance: schema
+  - name: lineNo
+    expression:
+      sql: line_no
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        sql_type: INT
+        required: true
+        provenance: schema
+  - name: quantity
+    expression:
+      sql: quantity
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: measure
+        aggregation: SUM
+        sql_type: INT
+        required: true
+        provenance: schema
+  - name: product_id
+    expression:
+      sql: product_id
+    description: Join key (declared so relationships can name it)
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        semantic_role: key
+        added_for: relationship
+  metrics:
+  - name: order_item_count
+    expression:
+      sql: COUNT(1)
+    description: Number of order item records
+    datatype: Integer
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        base_class: OrderItem
+        provenance: heuristic
+  - name: sum_quantity
+    expression:
+      sql: SUM(quantity)
+    description: Sum of quantity
+    ai_context:
+      synonyms:
+      - quantity
+    nonportable_extensions:
+    - vendor_name: ONTOLOGY_STUDIO
+      data:
+        base_class: OrderItem
+        provenance: heuristic
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: fact
+      provenance: schema
+      column_profile:
+        order_id:
+          sql_type: BIGINT
+          nullable: false
+          primary_key: true
+          foreign_key: orders.order_id
+        line_no:
+          sql_type: INT
+          nullable: false
+          primary_key: true
+        product_id:
+          sql_type: INT
+          nullable: false
+          foreign_key: products.product_id
+        quantity:
+          sql_type: INT
+          nullable: false
+- name: product_categories
+  source: product_categories
+  description: Junction table behind hasCategories (Product ↔ Category)
+  fields:
+  - name: product_id
+    expression:
+      sql: product_id
+  - name: category_id
+    expression:
+      sql: category_id
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      role: bridge
+relationships:
+- name: referredBy
+  from: Customer
+  to: Customer
+  from_columns:
+  - referred_by
+  to_columns:
+  - customerId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: referredCustomers
+      provenance: schema
+- name: hasCustomer
+  from: Order
+  to: Customer
+  from_columns:
+  - customer_id
+  to_columns:
+  - customerId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: hasOrders
+      provenance: schema
+      required: true
+- name: hasOrder
+  from: OrderItem
+  to: Order
+  from_columns:
+  - orderId
+  to_columns:
+  - orderId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: hasOrderItems
+      provenance: schema
+      required: true
+- name: hasProduct
+  from: OrderItem
+  to: Product
+  from_columns:
+  - product_id
+  to_columns:
+  - productId
+  nonportable_extensions:
+  - vendor_name: ONTOLOGY_STUDIO
+    data:
+      cardinality: many-to-one
+      inverse: productHasOrderItems
+      provenance: schema
+      required: true
+- name: product_categories_to_Product
+  from: product_categories
+  to: Product
+  from_columns:
+  - product_id
+  to_columns:
+  - productId
+- name: product_categories_to_Category
+  from: product_categories
+  to: Category
+  from_columns:
+  - category_id
+  to_columns:
+  - categoryId
+nonportable_extensions:
+- vendor_name: ONTOLOGY_STUDIO
+  data:
+    ontology:
+      iri: http://example.org/ontology/myontology#
+      prefix: ex
+      version: 1.0.0
+      generated_by: sql2ontology

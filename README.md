@@ -22,6 +22,8 @@ The studio also keeps the ontology governed and learning: **domains** that narro
 
 No Databricks workspace handy? The same engine runs locally on a SQLite file or a `.sql` script, in the app or from a [command-line interface](#command-line-interface).
 
+**Standalone edition (preview).** The same engine also runs outside Streamlit and Databricks Apps as a self-hosted service: a REST API, a React graph editor, a git model store and reviewed deploys to Databricks metric views, run with Docker Compose. See [docs/standalone](docs/standalone/README.md). The Streamlit app is unchanged.
+
 <p align="center">
  <img width="2480" height="16980" alt="ontology-studio-infographic" src="https://github.com/user-attachments/assets/73b62308-11ca-488d-a18e-be863da9e818" />
 
